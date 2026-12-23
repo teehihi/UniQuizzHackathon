@@ -1156,6 +1156,31 @@ router.post('/mentor/tts/synthesize', verifyToken, async (req, res) => {
   }
 });
 
+// Optional Vietnamese-first TTS; the server chooses the voice and endpoint.
+const vieNeuTTSService = require('./services/vieneuTTSService');
+
+router.post('/mentor/tts/vieneu-synthesize', verifyToken, async (req, res) => {
+  const { text } = req.body || {};
+  if (typeof text !== 'string' || !text.trim() || text.length > vieNeuTTSService.MAX_TEXT_LENGTH) {
+    return res.status(400).json({ message: 'Nội dung đọc không hợp lệ (tối đa 5000 ký tự).', fallback: true });
+  }
+  if (!vieNeuTTSService.isAvailable()) {
+    return res.status(503).json({ message: 'VieNeu TTS chưa được cấu hình.', fallback: true });
+  }
+  try {
+    const audio = await vieNeuTTSService.synthesizeSpeech(text);
+    res.set({
+      'Content-Type': 'audio/wav',
+      'Content-Length': audio.length,
+      'Cache-Control': 'private, no-store',
+    });
+    res.send(audio);
+  } catch {
+    // Do not expose upstream addresses, credentials, content or provider response.
+    res.status(503).json({ message: 'VieNeu TTS tạm thời không khả dụng.', fallback: true });
+  }
+});
+
 // TTS generate - Google Cloud TTS (Premium)
 const googleTTSService = require('./services/googleTTSService');
 
@@ -1163,7 +1188,7 @@ router.post('/mentor/tts/google-synthesize', verifyToken, async (req, res) => {
   try {
     const { text, options } = req.body;
 
-    if (!text) {
+    if (typeof text !== 'string' || !text.trim()) {
       return res.status(400).json({ message: 'Text is required' });
     }
 
@@ -1196,7 +1221,7 @@ router.post('/mentor/tts/google-synthesize', verifyToken, async (req, res) => {
     res.set({
       'Content-Type': 'audio/mpeg',
       'Content-Length': audioBuffer.length,
-      'Cache-Control': 'public, max-age=3600', // Cache 1 hour
+      'Cache-Control': 'private, no-store',
     });
     res.send(audioBuffer);
   } catch (error) {
@@ -1245,10 +1270,14 @@ router.get('/mentor/tts/voices', verifyToken, async (req, res) => {
 // Kiểm tra trạng thái Google Cloud TTS
 router.get('/mentor/tts/status', verifyToken, (req, res) => {
   const isAvailable = googleTTSService.isAvailable();
+  const vieNeuConfig = vieNeuTTSService.getConfig();
   res.json({
     googleCloudTTS: isAvailable,
+    googleDefaultVoice: googleTTSService.getRecommendedVoice('vi-VN', 'FEMALE'),
+    vieNeuTTS: Boolean(vieNeuConfig),
+    vieNeuVoice: vieNeuConfig?.voice || null,
     fallbackTTS: true, // Google Translate TTS luôn có
-    message: isAvailable 
+    message: vieNeuConfig ? 'VieNeu TTS is configured' : isAvailable 
       ? 'Google Cloud TTS is available' 
       : 'Using fallback TTS (Google Translate)'
   });
