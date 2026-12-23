@@ -5,7 +5,7 @@ import LectureHistory from "../components/LectureHistory";
 import { useState, useRef, useEffect, useCallback, lazy, Suspense } from "react";
 import api from "../api";
 const HinaAvatar = lazy(() => import("../components/HinaAvatar"));
-const hasHinaAsset = Boolean(import.meta.env.VITE_MENTOR_HINA_URL);
+const hasHinaAsset = true;
 import "./MentorPage.css";
 
 function ChatPanel({
@@ -130,8 +130,8 @@ function ChatPanel({
               </div>
             ))}
             {isProcessing && (
-              <div className="lex gap-2">
-                <div className="w-8 h-8 rounded-full bg-linear-to-br from-red-500 to-red-600 flex items-center justify-center shrink-0">
+              <div className="flex gap-2">
+                <div classNae="w-8 h-8 rounded-full bg-linear-to-br from-red-500 to-red-600 flex items-center justify-center shrink-0">
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     viewBox="0 0 640 512"
@@ -276,9 +276,9 @@ export default function MentorPage() {
     if (audioRef.current) {
       const audio = audioRef.current;
       audioRef.current = null;
-      audio.onended = audio.onerror = audio.onplaying = audio.onause = null;
+      audio.onended = audio.onerror = audio.onplaying = audio.onpause = null;
       audio.pause();
-      URL.revokeObjectURL(audio.src);
+      RL.revokeObjectURL(audio.src);
       audio.removeAttribute("src");
     }
     live2dRef.current?.stopSpeaking();
@@ -462,7 +462,7 @@ export default function MentorPage() {
         options: { language: engine === "google-cloud" ? "vi-VN" : "vi", gender: engine === "google-cloud" ? ttsConfig.gender.toUpperCase() : ttsConfig.gender,
           voiceName: engine === "vieneu" ? undefined : ttsConfig.voiceName || null,
           rate: 1, pitch: engine === "google-cloud" ? ttsConfig.pitch : undefined, volume: engine === "google-cloud" ? 0 : 1 },
-      }, { responspe: "arraybuffer", headers: { Accept: "audio/*" }, timeout: 90000, signal: controller.signal });
+      }, { responseType: "arraybuffer", headers: { Accept: dio/*" }, timeout: 90000, signal: controller.signal });
       if (id !== generation.current) return;
       const type = response.headers["content-type"];
       if (!response.data?.byteLength || !type?.startsWith("audio/")) throw new Error("Âm thanh không hợp lệ");
@@ -650,9 +650,9 @@ export default function MentorPage() {
       console.error("Lỗi chat:", error);
       const errorMessage = error.response?.data?.message 
         ? `Xin lỗi, ${error.response.data.message}` 
-        : "Xin lỗi, tôi gặp lỗi khi trả lời. Vui lòng ử lại sau.";
+        : "Xin lỗi, tôi gặp lỗi khi trả lời. Vui lòng thử lại sau.";
       
-      setMessages((prev) => [
+      setMessages((ev) => [
         ...prev,
         {
           type: "mentor",
