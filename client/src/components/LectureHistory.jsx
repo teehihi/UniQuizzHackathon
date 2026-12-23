@@ -31,10 +31,10 @@ export default function LectureHistory({ onSelectLecture, currentLectureId }) {
     try {
       await api.delete(`/mentor/lectures/${lectureId}`);
       setLectures(lectures.filter((l) => l._id !== lectureId));
-      alert("✅ Đã xóa bài giảng");
+      alert("Đã xóa bài giảng");
     } catch (error) {
       console.error("Lỗi khi xóa:", error);
-      alert("❌ Lỗi khi xóa bài giảng");
+      alert("Lỗi khi xóa bài giảng");
     }
   };
 
@@ -155,7 +155,7 @@ export default function LectureHistory({ onSelectLecture, currentLectureId }) {
                       </div>
                       {lecture.sourceFile && (
                         <p className="text-xs text-gray-400 mt-1 truncate">
-                          📄 {lecture.sourceFile.name}
+                          <svg viewBox="0 0 24 24" className="inline-block w-3.5 h-3.5 mr-1 align-text-bottom" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8m-8 4h6"/></svg> {lecture.sourceFile.name}
                         </p>
                       )}
                     </div>
