@@ -40,7 +40,7 @@ test('lecture, vocabulary and flashcards send their own compatible structured sc
         return ok('{}');
     }});
     for (const t of ['lecture', 'flashcards', 'word', 'words']) await ai.generate(t, 'prompt');
-    assert.deepEqual(captured.map(x => x.model), ['muse-spark-1.3','muse-ember-1.1','muse-ember-1.1','muse-ember-1.1']);
+    assert.deepEqual(captured.map(x => x.model), ['muse-ember-1.1','muse-ember-1.1','muse-ember-1.1','muse-ember-1.1']);
     assert.deepEqual(captured.map(x => x.response_format.json_schema.schema.required),
         [['title','sections'],['flashcards'],['word','definition','example'],['words']]);
 });
@@ -77,4 +77,37 @@ test('metadata-only configuration does not call network and respects legacy defa
     assert.equal(config({ META_API_KEY: mockKey }).provider, 'meta');
     const ai = provider({ env:{AI_PROVIDER:'meta'}, fetchImpl: async()=>{throw new Error('unexpected network')} });
     await assert.rejects(ai.generate('mentor','test'), /Thiếu API key/);
+});
+
+test('lecture fast path preserves full input and structured schema, separate from quiz', async () => {
+    const sent = [];
+    const ai = provider({ fetchImpl: async (_, init) => {
+        sent.push(JSON.parse(init.body));
+        return ok('{"title":"Bài học","sections":[{"title":"Mục 1","content":"Nội dung"}]}');
+    }});
+    const document = 'Định nghĩa, công thức và ví dụ. '.repeat(500) + 'END-OF-DOCUMENT';
+    await ai.generate('lecture', document);
+    assert.equal(sent[0].model, 'muse-ember-1.1');
+    assert.equal(sent[0].reasoning_effort, 'minimal');
+    assert.equal(sent[0].max_completion_tokens, 16384);
+    assert.equal(sent[0].messages[0].content, document);
+    assert.deepEqual(sent[0].response_format.json_schema.schema.required, ['title','sections']);
+    await ai.generate('quiz', document);
+    assert.equal(sent[1].model, 'muse-spark-1.3');
+    assert.equal(sent[1].reasoning_effort, 'low');
+});
+test('configurable lecture-only model and reasoning leave quiz and mentor unchanged', async () => {
+    const sent = [];
+    const ai = provider({
+        env: { AI_PROVIDER:'meta', META_API_KEY:mockKey, META_MODEL:'my-ember',
+            META_COMPLEX_MODEL:'my-spark', META_LECTURE_MODEL:'my-lecture',
+            META_LECTURE_REASONING_EFFORT:'low' },
+        fetchImpl: async (_, init) => { sent.push(JSON.parse(init.body)); return ok('{}'); }
+    });
+    await ai.generate('lecture','document');
+    assert.equal(sent[0].model,'my-lecture');
+    assert.equal(sent[0].reasoning_effort,'low');
+    assert.equal(ai.modelFor('meta','mentor'),'my-ember');
+    assert.equal(ai.modelFor('meta','quiz'),'my-spark');
+    assert.equal(config({ AI_PROVIDER:'meta', META_LECTURE_REASONING_EFFORT:'unknown' }).lectureReasoning, 'minimal');
 });

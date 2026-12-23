@@ -2,14 +2,15 @@ const { createHash } = require('node:crypto');
 const { config } = require('./aiProvider');
 
 // Increment when extraction or lecture-generation instructions change.
-const ANALYSIS_VERSION = 'lecture-v2';
+const ANALYSIS_VERSION = 'lecture-v3-hina';
 function fingerprint(input, format, env = process.env) {
   const cfg = config(env);
   const profile = [
     ANALYSIS_VERSION,
     format,
     cfg.provider,
-    cfg.provider === 'meta' ? cfg.models.metaComplex : cfg.models.gemini
+    cfg.provider === 'meta' ? cfg.models.metaLecture : cfg.models.gemini,
+    cfg.provider === 'meta' ? cfg.lectureReasoning : ''
   ];
   return createHash('sha256').update(JSON.stringify(profile)).update('\0').update(input).digest('hex');
 }

@@ -9,7 +9,7 @@ const VoiceSchema = new mongoose.Schema({
     },
     engine: {
         type: String,
-        enum: ['web-speech', 'google-translate', 'google-cloud', 'vieneu'],
+        enum: ['web-speech', 'google-translate', 'google-cloud', 'vieneu', 'azure'],
         default: 'web-speech'
     },
     gender: {
