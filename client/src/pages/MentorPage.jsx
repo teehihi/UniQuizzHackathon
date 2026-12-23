@@ -2,12 +2,95 @@ import Live2DWidget from "../components/Live2DWidget";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import LectureHistory from "../components/LectureHistory";
-import { useState, useRef, useEffect, useCallback, lazy, Suspense } from "react";
+import { useState, useRef, useEffect, useCallback, useId, lazy, Suspense } from "react";
 import api from "../api";
 const HinaAvatar = lazy(() => import("../components/HinaAvatar"));
 const hasHinaAsset = true;
 import "./MentorPage.css";
 import { chooseMentorVoice, mentorVoiceOptions, vietnameseVoices } from "./mentorVoicePolicy.mjs";
+
+function VoicePicker({ options, selected, statusLoaded, onChange, onPreview }) {
+  const id = useId();
+  const root = useRef(null);
+  const trigger = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const selectedIndex = Math.max(0, options.findIndex(voice => voice.id === selected?.id));
+  const expanded = open && options.length > 0;
+  const activeIndex = Math.max(0, Math.min(active, options.length - 1));
+
+  useEffect(() => {
+    if (!expanded) return;
+    const outside = event => {
+      if (!root.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [expanded]);
+
+  useEffect(() => {
+    if (expanded) document.getElementById(id + "-option-" + activeIndex)?.scrollIntoView({ block: "nearest" });
+  }, [expanded, activeIndex, id]);
+
+  function choose(index) {
+    const voice = options[index];
+    if (!voice) return;
+    onChange(voice.id);
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  function handleKeyDown(event) {
+    if (!options.length) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (expanded && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); }
+      setOpen(false);
+      return;
+    }
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      if (!expanded) setOpen(true);
+      const start = expanded ? activeIndex : selectedIndex;
+      setActive(event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+        : expanded ? Math.max(0, Math.min(options.length - 1, start + (event.key === "ArrowDown" ? 1 : -1))) : selectedIndex);
+      return;
+    }
+    if (expanded && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      choose(activeIndex);
+    }
+  }
+
+  return (
+    <div className="mentor-voice-controls">
+      <span className="mentor-voice-label" id={id + "-label"}>Giọng đọc</span>
+      <div className="mentor-voice-select" ref={root}>
+        <button ref={trigger} className="mentor-voice-trigger" type="button" role="combobox"
+          aria-labelledby={id + "-label " + id + "-value"} aria-controls={id + "-list"} aria-haspopup="listbox"
+          aria-expanded={expanded} aria-activedescendant={expanded ? id + "-option-" + activeIndex : undefined}
+          disabled={!options.length} onKeyDown={handleKeyDown} onBlur={() => setOpen(false)}
+          onClick={() => { setActive(selectedIndex); setOpen(!expanded); }}>
+          <span id={id + "-value"}>{selected?.label || (statusLoaded ? "Chưa có giọng tiếng Việt" : "Đang nhận diện giọng đọc…")}</span>
+          <svg className="mentor-voice-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div className="mentor-voice-menu" id={id + "-list"} role="listbox" aria-labelledby={id + "-label"} hidden={!expanded}>
+          {options.map((voice, index) => (
+            <div key={voice.id} id={id + "-option-" + index} role="option"
+              aria-selected={voice.id === selected?.id} className={"mentor-voice-option" + (activeIndex === index ? " is-active" : "")}
+              onPointerMove={() => setActive(index)} onPointerDown={event => event.preventDefault()}
+              onClick={() => choose(index)}>
+              <span>{voice.label}</span>
+              {voice.id === selected?.id && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>}
+            </div>
+          ))}
+        </div>
+      </div>
+      <button className="mentor-secondary mentor-voice-preview" type="button" disabled={!selected} onClick={onPreview}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5Zm12 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg>Nghe thử
+      </button>
+    </div>
+  );
+}
 
 function ChatPanel({
   messages,
@@ -695,10 +778,8 @@ export default function MentorPage() {
       <main className="mentor-shell grow">
         <div className="mentor-heading">
           <div><p className="mentor-eyebrow">UNIQUIZZ / GÓC HỌC TẬP</p><h1>Mentor AI</h1><p>Biến tài liệu thành một buổi học có thể trò chuyện.</p></div>
-          <div className="mentor-actions mentor-form-grid"><label>Giọng đọc<select aria-label="Giọng đọc Mentor" value={chosenVoice?.id || ""} disabled={!voiceOptions.length} onChange={e => selectVoice(e.target.value)}>
-            {!voiceOptions.length && <option value="">{voiceStatusLoaded ? "Chưa có giọng tiếng Việt" : "Đang nhận diện giọng đọc…"}</option>}
-            {voiceOptions.map(voice => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
-          </select></label><button className="mentor-secondary" disabled={!chosenVoice} onClick={() => {setIsPlaying(false);setIsPaused(false);speakText("Xin chào, mình là Hina, trợ giảng của UniQuizz.");}}>Nghe thử</button></div>
+          <VoicePicker options={voiceOptions} selected={chosenVoice} statusLoaded={voiceStatusLoaded} onChange={selectVoice}
+            onPreview={() => {setIsPlaying(false); setIsPaused(false); speakText("Xin chào, mình là Hina, trợ giảng của UniQuizz.");}} />
         </div>
         <div className="mentor-layout">
           <section className="mentor-main">
@@ -706,14 +787,14 @@ export default function MentorPage() {
               <div className="mentor-stage">
                 <div className="mentor-stage-grid" />
                 <div className="mentor-stage-title"><span className="mentor-live-dot" /> {isLoading || isProcessingChat ? "Đang suy nghĩ" : reading ? "Đang giảng bài" : "Sẵn sàng học cùng bạn"}</div>
-                <div className="mentor-character-name"><small>TRỢ GIẢNG CÁ NHÂN</small><strong>{avatarMode === "hina" ? "Hina" : "Miku"}</strong><span>AI MENTOR</span></div>
+                <div className="mentor-character-name"><small>TRỢ GIẢNG CÁ NHÂN</small><strong>{avatarMode === "miku" ? "Miku" : "Hina"}</strong><span>AI MENTOR</span></div>
                 {avatarMode !== "miku" && <Suspense fallback={null}><HinaAvatar analyserRef={analyserRef} processingRef={processingRef} onReady={onAvatarReady} onError={onAvatarError} /></Suspense>}
                 {avatarMode === "miku" && <div className="mentor-live2d"><Live2DWidget ref={live2dRef} /></div>}
                 {avatarMode === "loading" && <p className="avatar-loading">Đang tải nhân vật 3D…</p>}
                 <div className="mentor-stage-caption">
                   <span>{activeSection ? "PHẦN " + (currentSectionIndex + 1) + " / " + sectionCount : "BUỔI HỌC MỚI"}</span>
                   <p>{activeSection?.title || "Hôm nay mình học gì?"}</p>
-                  <small>{avatarMode === "hina" && mouthReady ? "Khẩu hình theo âm thanh máy chủ" : avatarMode === "hina" ? "Model chưa có morph mở miệng nhận diện được" : "Nhân vật Live2D"}</small>
+                  <small>{avatarMode === "hina" && mouthReady ? "Khẩu hình theo âm thanh máy chủ" : avatarMode === "hina" ? "Model chưa có morph mở miệng nhận diện được" : avatarMode === "loading" ? "Nhân vật 3D" : "Nhân vật Live2D"}</small>
                 </div>
               </div>
               <div className="mentor-transport">
