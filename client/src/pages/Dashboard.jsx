@@ -15,73 +15,37 @@ import {
   faFire, 
   faLayerGroup,
   faTrophy,
-  faBolt,
-  faBullseye,
-  faBook,
   faChartLine,
   faRobot
 } from '@fortawesome/free-solid-svg-icons';
 
 export default function Dashboard() {
-  const [stats, setStats] = useState({
-    totalQuizzes: 0,
-    completedQuizzes: 0,
-    averageScore: 0,
-    totalFlashcards: 0,
-    studyStreak: 0,
-    totalStudyTime: 0,
-    recentActivity: [],
-    achievements: []
-  });
+  const [stats, setStats] = useState(null);
+  const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
 
   useEffect(() => {
     const userData = localStorage.getItem("user");
-    if (userData) {
-      setUser(JSON.parse(userData));
-    }
+    if (userData) { try { setUser(JSON.parse(userData)); } catch { setUser(null); } }
     loadDashboardData();
   }, []);
 
   const loadDashboardData = async () => {
+    setLoading(true);
+    setError(false);
     try {
-      setLoading(true);
-      
-      // Try to fetch from API
-      try {
-        const response = await api.get("/user/dashboard");
-        setStats(response.data);
-      } catch (apiError) {
-        console.warn("API not available, using mock data:", apiError.message);
-        
-        // Fallback to mock data if API fails
-        setStats({
-          totalQuizzes: 2,
-          completedQuizzes: 2,
-          averageScore: 75,
-          totalFlashcards: 0,
-          studyStreak: 5,
-          totalStudyTime: 1,
-          recentActivity: [
-            { type: 'quiz', title: 'Quiz mẫu 1', date: new Date(), questionCount: 10 },
-            { type: 'quiz', title: 'Quiz mẫu 2', date: new Date(), questionCount: 15 },
-          ],
-          achievements: [
-            { id: 1, name: 'Quiz Master', unlocked: true },
-            { id: 2, name: 'Streak Warrior', unlocked: true },
-            { id: 3, name: 'Perfect Score', unlocked: false }
-          ]
-        });
-      }
-    } catch (error) {
-      console.error("Lỗi khi tải dashboard:", error);
+      const response = await api.get("/user/dashboard");
+      setStats(response.data);
+    } catch {
+      setError(true);
+      setStats(null);
     } finally {
       setLoading(false);
     }
   };
 
-  const StatCard = ({ icon, title, value, subtitle, color, trend }) => (
+  const StatCard = ({ icon, title, value, subtitle, color }) => (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
@@ -99,14 +63,6 @@ export default function Dashboard() {
           {icon}
         </div>
       </div>
-      {trend && (
-        <div className="mt-3 flex items-center gap-1 text-sm">
-          <span className={trend > 0 ? "text-green-600" : "text-red-600"}>
-            {trend > 0 ? "↑" : "↓"} {Math.abs(trend)}%
-          </span>
-          <span className="text-gray-500 dark:text-gray-400">so với tuần trước</span>
-        </div>
-      )}
     </motion.div>
   );
 
@@ -124,6 +80,17 @@ export default function Dashboard() {
     );
   }
 
+  if (error || !stats) return (
+    <div className="min-h-screen bg-[#fff7f0] dark:bg-gray-900">
+      <Header />
+      <main className="max-w-7xl mx-auto px-4 py-20 mt-20 text-center">
+        <p role="alert" className="text-gray-700 dark:text-gray-200 mb-4">Không thể tải thống kê học tập. Vui lòng thử lại.</p>
+        <button onClick={loadDashboardData} className="px-6 py-2 bg-red-600 text-white rounded-lg">Thử lại</button>
+      </main>
+      <Footer />
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-[#fff7f0] dark:bg-gray-900">
       <Header />
@@ -136,10 +103,10 @@ export default function Dashboard() {
           className="mb-8"
         >
           <h1 className="text-4xl font-bold text-gray-800 dark:text-gray-100 mb-2">
-            Xin chào, {user?.fullName || user?.email}!
+            Xin chào, {user?.fullName || user?.email || 'bạn'}!
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
-            Đây là tổng quan về hoạt động học tập của bạn
+            Thống kê các lượt làm quiz đã lưu và flashcard đã tạo của bạn
           </p>
         </motion.div>
 
@@ -147,19 +114,17 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <StatCard
             icon={<FontAwesomeIcon icon={faClipboardList} />}
-            title="Tổng Quiz"
-            value={stats.totalQuizzes}
-            subtitle={`${stats.completedQuizzes} đã hoàn thành`}
+            title="Quiz đã hoàn thành"
+            value={stats.completedQuizzes}
+            subtitle={`${stats.totalAttempts} lượt làm · ${stats.totalQuizzes} quiz đã tạo`}
             color="border-blue-500"
-            trend={12}
           />
           <StatCard
             icon={<FontAwesomeIcon icon={faStar} />}
             title="Điểm Trung Bình"
-            value={`${stats.averageScore}%`}
-            subtitle="Tất cả quiz"
+            value={stats.averageScore == null ? "—" : `${stats.averageScore}%`}
+            subtitle="Các lượt làm quiz đã lưu"
             color="border-yellow-500"
-            trend={5}
           />
           <StatCard
             icon={<FontAwesomeIcon icon={faFire} />}
@@ -167,15 +132,13 @@ export default function Dashboard() {
             value={`${stats.studyStreak} ngày`}
             subtitle="Tiếp tục phát huy!"
             color="border-red-500"
-            trend={stats.studyStreak > 0 ? 100 : 0}
           />
           <StatCard
             icon={<FontAwesomeIcon icon={faLayerGroup} />}
             title="Flashcards"
             value={stats.totalFlashcards}
-            subtitle="Tổng số thẻ"
+            subtitle="Tổng số thẻ đã tạo"
             color="border-green-500"
-            trend={8}
           />
         </div>
 
@@ -185,14 +148,14 @@ export default function Dashboard() {
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
           >
-            <ProgressChart />
+            <ProgressChart data={stats.progress || []} />
           </motion.div>
 
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
           >
-            <Leaderboard />
+            <Leaderboard data={stats.leaderboard || {}} />
           </motion.div>
         </div>
 
@@ -202,7 +165,7 @@ export default function Dashboard() {
           animate={{ opacity: 1, y: 0 }}
           className="mb-8"
         >
-          <StudyStreakCalendar />
+          <StudyStreakCalendar studyData={stats.studyData || []} />
         </motion.div>
 
         {/* Achievements Grid */}
@@ -219,52 +182,27 @@ export default function Dashboard() {
               <AchievementBadge
                 icon={<FontAwesomeIcon icon={faTrophy} />}
                 title="Quiz Master"
-                description="Hoàn thành 10 quiz"
-                unlocked={true}
+                description="Hoàn thành 10 quiz khác nhau"
+                unlocked={stats.completedQuizzes >= 10}
+                progress={Math.min(10, stats.completedQuizzes)}
+                total={10}
                 color="yellow"
               />
               <AchievementBadge
                 icon={<FontAwesomeIcon icon={faFire} />}
                 title="Streak Warrior"
-                description="Học 7 ngày liên tục"
-                unlocked={true}
-                progress={5}
+                description="Làm quiz 7 ngày liên tục"
+                unlocked={stats.longestStreak >= 7}
+                progress={Math.min(7, stats.longestStreak)}
                 total={7}
                 color="red"
               />
               <AchievementBadge
                 icon={<FontAwesomeIcon icon={faStar} />}
                 title="Perfect Score"
-                description="Đạt 100% trong quiz"
-                unlocked={false}
-                progress={8}
-                total={10}
+                description="Đạt 100% trong một lượt làm quiz"
+                unlocked={stats.perfectScore}
                 color="blue"
-              />
-              <AchievementBadge
-                icon={<FontAwesomeIcon icon={faBook} />}
-                title="Bookworm"
-                description="Học 100 flashcard"
-                unlocked={false}
-                progress={45}
-                total={100}
-                color="green"
-              />
-              <AchievementBadge
-                icon={<FontAwesomeIcon icon={faBolt} />}
-                title="Speed Demon"
-                description="Hoàn thành quiz < 5 phút"
-                unlocked={true}
-                color="purple"
-              />
-              <AchievementBadge
-                icon={<FontAwesomeIcon icon={faBullseye} />}
-                title="Sharpshooter"
-                description="10 câu đúng liên tiếp"
-                unlocked={false}
-                progress={7}
-                total={10}
-                color="red"
               />
             </div>
           </div>
