@@ -55,8 +55,8 @@ function ChatPanel({
       >
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-3">
-              <span className="text-2xl">💬</span>
+            <div className="mentor-empty-icon w-16 h-16 rounded-full flex items-center justify-center mb-3">
+              <svg viewBox="0 0 24 24" className="w-7 h-7 text-gray-500" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.8 8.3 10 10 0 0 1-3.3-.6l-4.6 1.3 1.2-4A8 8 0 0 1 3.5 11.5a8.5 8.5 0 0 1 17 0Z"/><path d="M8 11.5h.01m4 0h.01m4 0h.01"/></svg>
             </div>
             <p className="text-gray-500 text-sm">Chưa có tin nhắn nào...</p>
             <p className="text-gray-400 text-xs mt-1">
@@ -197,14 +197,14 @@ function ChatPanel({
           {/* Thông báo khi đang phát */}
           {isPlaying && !isPaused && (
             <div className="text-sm text-center p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-yellow-800 animate-pulse">
-              ⏸️ <span className="font-medium text-red-600">Tạm dừng</span> bài giảng để chat với mentor
+              <svg viewBox="0 0 24 24" className="inline-block w-4 h-4 mr-1 align-text-bottom" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span className="font-medium text-red-600">Tạm dừng</span> bài giảng để chat với mentor
             </div>
           )}
           
           {/* Thông báo khi chưa có bài giảng */}
           {!lecture && (
             <div className="text-sm text-center p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-800">
-              📤 <span className="font-medium">Upload tài liệu</span> để bắt đầu chat với mentor
+              <svg viewBox="0 0 24 24" className="inline-block w-4 h-4 mr-1 align-text-bottom" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg><span className="font-medium">Tải tài liệu</span> để bắt đầu chat với mentor
             </div>
           )}
         </div>
@@ -216,12 +216,26 @@ function ChatPanel({
 export default function MentorPage() {
   const [lecture, setLecture] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState("");
+  const loadingDialogRef = useRef(null);
+  const loadingRequestRef = useRef(null);
+  const processingRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
   const [isProcessingChat, setIsProcessingChat] = useState(false);
+  useEffect(() => {
+    processingRef.current = isLoading || isProcessingChat;
+  }, [isLoading, isProcessingChat]);
+  useEffect(() => {
+    const dialog = loadingDialogRef.current;
+    if (!dialog) return;
+    if (isLoading && !dialog.open) dialog.showModal();
+    if (!isLoading && dialog.open) dialog.close();
+  }, [isLoading]);
+  useEffect(() => () => loadingRequestRef.current?.abort(), []);
 
   // TTS states - Web Speech API
   const [ttsConfig, setTtsConfig] = useState({
@@ -405,7 +419,7 @@ export default function MentorPage() {
     } catch (error) {
       console.error("Lỗi khi lưu voice config:", error);
       alert(
-        "❌ Lỗi khi lưu cấu hình:\n" +
+        "Lỗi khi lưu cấu hình:\n" +
           (error.response?.data?.message || error.message)
       );
     }
@@ -524,7 +538,8 @@ export default function MentorPage() {
   // Hàm xử lý upload file
   const handleFileUpload = async (event) => {
     const file = event.target.files[0];
-    if (!file) return;
+    if (!file || loadingRequestRef.current) return;
+    event.target.value = "";
 
     // Kiểm tra định dạng file được hỗ trợ
     const allowedExtensions = ['.docx', '.pdf', '.txt', '.pptx'];
@@ -535,6 +550,9 @@ export default function MentorPage() {
       return;
     }
 
+    const controller = new AbortController();
+    loadingRequestRef.current = controller;
+    setLoadingLabel("Đang phân tích tài liệu");
     setIsLoading(true);
     const formData = new FormData();
     formData.append("file", file);
@@ -544,7 +562,9 @@ export default function MentorPage() {
         headers: {
           "Content-Type": "multipart/form-data",
         },
+        signal: controller.signal, timeout: 120000,
       });
+      if (controller.signal.aborted) return;
 
       cancelSpeech(); setIsPlaying(false); setIsPaused(false);
       setLecture(response.data);
@@ -554,21 +574,27 @@ export default function MentorPage() {
       
       // Thông báo thành công với số phần đã tạo
       const sectionCount = response.data.sections?.length || 0;
-      alert(`✅ Tải bài giảng thành công!\n📚 Đã tạo ${sectionCount} phần nội dung.\n🎤 Nhấn nút phát để bắt đầu.`);
+      alert(`Tải bài giảng thành công.\nĐã tạo ${sectionCount} phần nội dung.\nNhấn nút phát để bắt đầu.`);
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error("Lỗi upload:", error);
       const errorMsg = error.response?.data?.message || error.message;
-      alert(`❌ Lỗi khi tải bài giảng:\n${errorMsg}\n\nVui lòng thử lại hoặc chọn file khác.`);
+      alert(`Lỗi khi tải bài giảng:\n${errorMsg}\n\nVui lòng thử lại hoặc chọn file khác.`);
     } finally {
-      setIsLoading(false);
+      if (loadingRequestRef.current === controller) { loadingRequestRef.current = null; setIsLoading(false); }
     }
   };
 
   // Hàm load bài giảng từ lịch sử
   const handleLoadLecture = async (lectureId) => {
+    if (loadingRequestRef.current) return;
+    const controller = new AbortController();
+    loadingRequestRef.current = controller;
+    setLoadingLabel("Đang mở bài giảng");
     setIsLoading(true);
     try {
-      const response = await api.get(`/mentor/lectures/${lectureId}`);
+      const response = await api.get(`/mentor/lectures/${lectureId}`, {signal: controller.signal, timeout: 30000});
+      if (controller.signal.aborted) return;
       const lectureData = response.data;
       
       setLecture(lectureData);
@@ -582,10 +608,11 @@ export default function MentorPage() {
       
       console.log(`✅ Loaded lecture: ${lectureData.title}`);
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error("Lỗi khi load bài giảng:", error);
-      alert(`❌ Lỗi khi tải bài giảng:\n${error.response?.data?.message || error.message}`);
+      alert(`Lỗi khi tải bài giảng:\n${error.response?.data?.message || error.message}`);
     } finally {
-      setIsLoading(false);
+      if (loadingRequestRef.current === controller) { loadingRequestRef.current = null; setIsLoading(false); }
     }
   };
 
@@ -681,9 +708,9 @@ export default function MentorPage() {
             <article className="mentor-studio">
               <div className="mentor-stage">
                 <div className="mentor-stage-grid" />
-                <div className="mentor-stage-title"><span className="mentor-live-dot" /> {reading ? "Đang giảng bài" : "Sẵn sàng học cùng bạn"}</div>
+                <div className="mentor-stage-title"><span className="mentor-live-dot" /> {isLoading || isProcessingChat ? "Đang suy nghĩ" : reading ? "Đang giảng bài" : "Sẵn sàng học cùng bạn"}</div>
                 <div className="mentor-character-name"><small>TRỢ GIẢNG CÁ NHÂN</small><strong>{avatarMode === "hina" ? "Hina" : "Miku"}</strong><span>AI MENTOR</span></div>
-                {avatarMode !== "miku" && <Suspense fallback={null}><HinaAvatar analyserRef={analyserRef} onReady={onAvatarReady} onError={onAvatarError} /></Suspense>}
+                {avatarMode !== "miku" && <Suspense fallback={null}><HinaAvatar analyserRef={analyserRef} processingRef={processingRef} onReady={onAvatarReady} onError={onAvatarError} /></Suspense>}
                 {avatarMode === "miku" && <div className="mentor-live2d"><Live2DWidget ref={live2dRef} /></div>}
                 {avatarMode === "loading" && <p className="avatar-loading">Đang tải nhân vật 3D…</p>}
                 <div className="mentor-stage-caption">
@@ -732,6 +759,15 @@ export default function MentorPage() {
         </div>
       </main>
       <Footer />
+      <dialog ref={loadingDialogRef} className="mentor-loading-dialog" aria-labelledby="mentor-loading-title" aria-describedby="mentor-loading-description" onCancel={event => event.preventDefault()}>
+        <div className="mentor-loader-orbit" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8m-8 4h6"/></svg>
+        </div>
+        <p className="mentor-eyebrow">UNIQUIZZ / MENTOR AI</p>
+        <h2 id="mentor-loading-title" role="status">{loadingLabel || "Đang xử lý"}</h2>
+        <p id="mentor-loading-description">Mentor đang chuẩn bị nội dung cho bạn. Quá trình này có thể mất một chút thời gian.</p>
+        <button type="button" className="mentor-secondary" onClick={() => {loadingRequestRef.current?.abort();setVoiceNotice("Đã dừng chờ. Tác vụ phía máy chủ có thể vẫn tiếp tục.");}}>Dừng chờ</button>
+      </dialog>
     </div>
   );
 }
