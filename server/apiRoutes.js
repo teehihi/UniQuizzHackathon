@@ -907,79 +907,73 @@ router.delete('/flashcards/:id', verifyToken, async (req, res) => {
    8. MENTOR + LECTURE ROUTES
 ======================================================= */
 
+const { createLectureAnalysis } = require('./services/lectureAnalysis');
+const analyzeLecture = createLectureAnalysis({
+  findPrevious: (userId, digest) => Lecture.findOne({
+    userId, 'metadata.analysisFingerprint': digest
+  }).sort({ createdAt: -1 }).select('title sections').lean(),
+  extract: (input, format) => ContentExtractor.extractContent(input, format),
+  generate: (text) => generateLectureFromFile(text),
+});
+const lectureFormats = {
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'text/plain': 'text'
+};
+
 // Upload tài liệu → sinh bài giảng (Hỗ trợ multi-format) + Lưu lịch sử
 router.post('/mentor/upload', verifyToken, upload.single('file'), async (req, res) => {
+  const started = Date.now();
   try {
     const { url, text } = req.body;
-    
-    let extractedText;
-    let sourceInfo = {};
-    
+    let input, format, sourceInfo, digestInput, reuse = true;
     if (req.file) {
-      console.log(`[Lecture Upload] Processing file: ${req.file.originalname}`);
-      const result = await ContentExtractor.extractContent(req.file.buffer, 'auto');
-      extractedText = result.text;
+      format = lectureFormats[req.file.mimetype] || 'auto';
+      digestInput = req.file.buffer;
+      input = format === 'text' ? req.file.buffer.toString('utf8') : req.file.buffer;
       sourceInfo = {
-        name: req.file.originalname,
-        fileType: req.file.mimetype,
-        size: req.file.size
+        name: req.file.originalname, fileType: req.file.mimetype, size: req.file.size
       };
-    }
-    else if (url) {
-      console.log(`[Lecture Upload] Processing URL: ${url}`);
-      const urlType = url.includes('youtube.com') || url.includes('youtu.be') 
-        ? 'youtube' 
-        : 'url';
-      const result = await ContentExtractor.extractContent(url, urlType);
-      extractedText = result.text;
-      sourceInfo = {
-        name: url,
-        fileType: urlType,
-        size: extractedText.length
-      };
-    }
-    else if (text) {
-      extractedText = text;
-      sourceInfo = {
-        name: 'Text input',
-        fileType: 'text/plain',
-        size: text.length
-      };
-    }
-    else {
+    } else if (url) {
+      format = url.includes('youtube.com') || url.includes('youtu.be') ? 'youtube' : 'url';
+      input = url;
+      // Remote URL can change, so never reuse a lecture based on its URL alone.
+      reuse = false;
+      sourceInfo = { name: url, fileType: format, size: 0 };
+    } else if (typeof text === 'string' && text) {
+      input = text;
+      format = 'text';
+      sourceInfo = { name: 'Text input', fileType: 'text/plain', size: text.length };
+    } else {
       return res.status(400).json({ message: 'Vui lòng cung cấp file, URL, hoặc text.' });
     }
 
-    if (!extractedText || extractedText.trim().length < 50)
-      return res.status(400).json({ message: 'Nội dung quá ngắn' });
-
-    console.log(`[Lecture Upload] Generating lecture from ${extractedText.length} characters...`);
-    const ai = await generateLectureFromFile(extractedText);
-
-    // Lưu vào database
+    const { ai, digest, cacheHit, timing, extractedLength } = await analyzeLecture({
+      userId: req.userId, input, format, reuse, digestInput
+    });
+    if (!reuse) sourceInfo.size = extractedLength;
+    const saveStart = Date.now();
     const lecture = new Lecture({
       userId: req.userId,
       title: ai.title,
       sections: ai.sections,
       sourceFile: sourceInfo,
       metadata: {
+        ...(digest ? { analysisFingerprint: digest } : {}),
         totalSections: ai.sections.length,
-        estimatedDuration: Math.ceil(ai.sections.length * 2), // ~2 phút/section
+        estimatedDuration: Math.ceil(ai.sections.length * 2),
         language: 'vi'
       }
     });
-
     await lecture.save();
-    console.log(` Lecture saved to database: ${lecture._id}`);
-
-    // Trả về kèm ID để client có thể load lại
-    res.status(201).json({
-      ...ai,
-      _id: lecture._id,
-      createdAt: lecture.createdAt
+    console.info('[Lecture Upload] timing', {
+      format, cacheHit, ...timing, saveMs: Date.now() - saveStart, totalMs: Date.now() - started
     });
+    res.status(201).json({ ...ai, _id: lecture._id, createdAt: lecture.createdAt });
   } catch (error) {
-    console.error('[Lecture Upload] Error:', error);
+    if (error.statusCode === 400) return res.status(400).json({ message: error.message });
+    console.error('[Lecture Upload] Error:', error.message);
     res.status(500).json({ message: 'Lỗi server: ' + error.message });
   }
 });
