@@ -4,38 +4,17 @@ import { useState } from 'react';
 export default function StudyStreakCalendar({ studyData = [] }) {
   const [hoveredDay, setHoveredDay] = useState(null);
 
-  // Generate last 12 weeks (84 days) like GitHub
-  const generateCalendarData = () => {
-    const weeks = [];
-    const today = new Date();
-    
-    for (let week = 11; week >= 0; week--) {
-      const days = [];
-      for (let day = 6; day >= 0; day--) {
-        const date = new Date(today);
-        date.setDate(date.getDate() - (week * 7 + day));
-        
-        // Mock data - random activity level
-        const activity = studyData.find(d => 
-          new Date(d.date).toDateString() === date.toDateString()
-        );
-        
-        days.push({
-          date: date,
-          level: activity ? activity.level : Math.floor(Math.random() * 5), // 0-4
-          count: activity ? activity.count : Math.floor(Math.random() * 10)
-        });
-      }
-      weeks.push(days.reverse());
-    }
-    return weeks.reverse();
-  };
-
-  const weeks = generateCalendarData();
+  const weeks = [];
+  for (let i = 0; i < studyData.length; i += 7) {
+    weeks.push(studyData.slice(i, i + 7).map(item => ({
+      ...item,
+      date: new Date(item.date + 'T00:00:00Z')
+    })));
+  }
 
   const getColorClass = (level) => {
     const colors = {
-      0: 'bg-gray-100 dark:bg-gray-800',
+      0: 'bg-gray-100 dark:bg-gray-700',
       1: 'bg-green-200 dark:bg-green-900',
       2: 'bg-green-400 dark:bg-green-700',
       3: 'bg-green-600 dark:bg-green-500',
@@ -44,7 +23,7 @@ export default function StudyStreakCalendar({ studyData = [] }) {
     return colors[level] || colors[0];
   };
 
-  const monthLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const monthLabels = weeks[0]?.map(day => day.date.toLocaleDateString('vi-VN', { weekday: 'short', timeZone: 'UTC' })) || [];
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
@@ -56,7 +35,7 @@ export default function StudyStreakCalendar({ studyData = [] }) {
         <div className="inline-flex gap-1">
           {/* Day labels */}
           <div className="flex flex-col gap-1 mr-2">
-            <div className="h-3"></div>
+            
             {monthLabels.map((label, i) => (
               <div key={i} className="h-3 text-xs text-gray-500 dark:text-gray-400 flex items-center">
                 {label}
@@ -81,7 +60,7 @@ export default function StudyStreakCalendar({ studyData = [] }) {
                     transition={{ duration: 0.15, ease: "easeOut" }}
                     onMouseEnter={() => setHoveredDay(day)}
                     onMouseLeave={() => setHoveredDay(null)}
-                    title={`${day.date.toLocaleDateString('vi-VN')}: ${day.count} hoạt động`}
+                    title={`${day.date.toLocaleDateString('vi-VN', { timeZone: 'UTC' })}: ${day.count} lượt làm quiz`}
                   />
                 </div>
               ))}
@@ -102,15 +81,16 @@ export default function StudyStreakCalendar({ studyData = [] }) {
               weekday: 'long', 
               year: 'numeric', 
               month: 'long', 
-              day: 'numeric' 
+              day: 'numeric', timeZone: 'UTC' 
             })}
           </p>
           <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-            {hoveredDay.count} hoạt động học tập
+            {hoveredDay.count} lượt làm quiz
           </p>
         </motion.div>
       )}
 
+      {!studyData.some(day => day.count) && <p className="text-sm text-gray-500 dark:text-gray-400 mt-3">Chưa có lượt làm quiz trong 12 tuần qua.</p>}
       {/* Legend */}
       <div className="flex items-center gap-2 mt-4 text-xs text-gray-600 dark:text-gray-400">
         <span>Ít</span>
