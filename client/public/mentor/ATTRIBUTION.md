@@ -1,0 +1,6 @@
+# Hina character attribution
+
+- Character: Hina, from the user-supplied purchased model archive `hina-3d-anime-character-girl-for-blender.zip`; model listing: [Hina 3D anime character girl for Blender](https://www.fab.com/listings/d5d356ab-e99a-4681-a95b-12d8057db771), seller **CGCOOL**.
+- Embedded VRM 0.0 metadata in the supplied Blender source: title **Yuki**, author **"me"**, created using VRoid Studio 1.6.0, `licenseName: Other`. The model's embedded [VRoid terms](https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=necessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow) record modification, redistribution and commercial use as permitted with required credit. The listing name and embedded title/author differ; this notice retains both identifiers and does not claim the listing seller is the embedded author.
+- UniQuizz conversion: runtime GLB for browser rendering, preserving the rig, body geometry, textures, and mouth/eye morphs; converted to standard glTF-compatible materials. Original source archive, Blender file and separate texture files are not included.
+- This character is third-party content; its own terms apply rather than the application source-code license.

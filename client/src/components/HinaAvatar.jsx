@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mouthFromPCM, smoothMouth } from "../utils/mentorAudio.js";
 
-const modelUrl = import.meta.env.VITE_MENTOR_HINA_URL;
+const modelUrl = import.meta.env.VITE_MENTOR_HINA_URL || "/mentor/hina.glb";
 
 
 export default function HinaAvatar({ analyserRef, onReady, onError }) {
