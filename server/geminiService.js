@@ -4,108 +4,24 @@ const { PromptBuilder, ContextManager } = require('./utils/promptBuilder');
 const { QuestionValidator, FlashcardValidator } = require('./utils/qualityValidator');
 const RAGService = require('./services/ragService');
 
-// --- Cấu hình Ban Đầu ---
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-// Sử dụng model có tốc độ tốt và khả năng theo format JSON
-const PREFERRED_MODEL = process.env.GEMINI_MODEL || 'gemini-1.5-flash-latest';
-
-// Nếu không có key, KHÔNG ném lỗi tại startup — chỉ tắt tính năng AI
-const AI_ENABLED = Boolean(GEMINI_API_KEY);
-if (!AI_ENABLED) {
-  console.warn('⚠️ GEMINI_API_KEY không được cấu hình — các endpoint AI sẽ trả về lỗi. Server vẫn sẽ chạy.');
-}
-
-let genAI = null;
-if (AI_ENABLED) {
-  genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-}
-
-// Danh sách model ưu tiên (có fallback)
-const FALLBACK_MODELS = [
-    PREFERRED_MODEL,
-    'gemini-1.5-flash',
-    'gemini-1.5-pro'
-].filter(Boolean);
-
-console.log(`[Khởi tạo AI] Đang cố gắng sử dụng model: ${PREFERRED_MODEL}`);
-console.log(`[Prompt Engineering] ✅ Đã kích hoạt`);
+// --- Cấu hình provider (Gemini cũ hoặc Meta Muse) ---
+const { createAIProvider } = require('./services/aiProvider');
+const aiProvider = createAIProvider({
+    geminiFactory: key => new GoogleGenerativeAI(key)
+});
+const { config: aiConfig } = aiProvider;
+const GEMINI_API_KEY = aiConfig.keys.gemini;
+const AI_ENABLED = Boolean(aiConfig.keys[aiConfig.provider] || aiConfig.keys[aiConfig.fallback]);
+const PREFERRED_MODEL = aiProvider.modelFor(aiConfig.provider, 'mentor');
+if (!AI_ENABLED) console.warn('[AI] Chưa cấu hình API key; các endpoint AI sẽ báo lỗi.');
+console.log(`[AI] Provider: ${aiConfig.provider}; model: ${PREFERRED_MODEL}; complex: ${aiProvider.modelFor(aiConfig.provider, 'quiz')}`);
 
 // Context Manager instance
 const contextManager = new ContextManager(4000);
 
 // --- Helpers ---
 
-/**
- * Helper: Rate limiting và retry logic
- */
-const RATE_LIMIT = {
-    minDelay: 1000, // 1 giây giữa các request
-    maxRetries: 3,
-    retryDelay: 5000 // 5 giây khi gặp lỗi 429
-};
-
-let lastRequestTime = 0;
-
-async function waitForRateLimit() {
-    const now = Date.now();
-    const timeSinceLastRequest = now - lastRequestTime;
-    if (timeSinceLastRequest < RATE_LIMIT.minDelay) {
-        const waitTime = RATE_LIMIT.minDelay - timeSinceLastRequest;
-        console.log(`[Rate Limit] Chờ ${waitTime}ms...`);
-        await new Promise(resolve => setTimeout(resolve, waitTime));
-    }
-    lastRequestTime = Date.now();
-}
-
-async function retryWithBackoff(fn, retries = RATE_LIMIT.maxRetries) {
-    for (let i = 0; i < retries; i++) {
-        try {
-            await waitForRateLimit();
-            return await fn();
-        } catch (error) {
-            const errMsg = error?.message || String(error);
-            
-            // Nếu là lỗi 429, retry với delay lâu hơn
-            if (/429|Too Many Requests|quota/i.test(errMsg)) {
-                if (i < retries - 1) {
-                    const delay = RATE_LIMIT.retryDelay * (i + 1);
-                    console.log(`[Rate Limit] ⚠️ Lỗi 429, retry sau ${delay}ms... (${i + 1}/${retries})`);
-                    await new Promise(resolve => setTimeout(resolve, delay));
-                    continue;
-                }
-            }
-            
-            throw error;
-        }
-    }
-}
-
-/**
- * Helper: Cấu hình bắt buộc để model trả về JSON
- */
-const jsonGenerationConfig = {
-    responseMimeType: "application/json",
-};
-
-/**
- * Tạo client model với logic fallback.
- */
-async function getModelClient() {
-  if (!AI_ENABLED) {
-    throw new Error('Gemini API không được cấu hình. Vui lòng đặt GEMINI_API_KEY trong .env để bật tính năng AI.');
-  }
-    for (const name of FALLBACK_MODELS) {
-        try {
-            const client = genAI.getGenerativeModel({ model: name });
-            // Thêm log để biết model nào đang được dùng
-            // console.log(`Using Gemini model: ${name}`);
-            return { client, name };
-        } catch (e) {
-            // console.warn(`Model ${name} không khả dụng, thử model tiếp theo...`);
-        }
-    }
-    throw new Error('Không tạo được model client. Thử đặt GEMINI_MODEL=gemini-1.5-flash trong .env');
-}
+const jsonGenerationConfig = { responseMimeType: "application/json" };
 
 /**
  * Helper: Trích xuất JSON an toàn từ phản hồi của AI
@@ -123,11 +39,11 @@ async function extractJsonFromResponse(response) {
             try {
                 return JSON.parse(match[0]);
             } catch (e2) {
-                console.error('Không thể parse JSON từ text (lần 2):', textResp);
+                console.error('Không thể parse JSON từ AI (lần 2).');
                 throw new Error('AI trả về định dạng không parse được JSON (lần 2)');
             }
         }
-        console.error('AI trả về không phải JSON:', textResp);
+        console.error('AI trả về không phải JSON.');
         throw new Error('AI trả về định dạng không parse được JSON');
     }
 }
@@ -138,18 +54,19 @@ async function extractJsonFromResponse(response) {
 async function listAvailableModels() {
     try {
     // Nếu AI chưa bật, trả về mảng rỗng (không lỗi) — dùng để debug nhẹ
-    if (!AI_ENABLED) {
-      return [];
+    if (!AI_ENABLED) return [];
+    if (aiConfig.provider === 'meta') {
+      return [...new Set([aiConfig.models.meta, aiConfig.models.metaComplex])].map(name => ({ name }));
     }
+    if (!GEMINI_API_KEY) return [];
 
     // Dùng REST API để lấy danh sách models
     const fetch = global.fetch || (await import('node-fetch')).default;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}`;
-    const r = await fetch(url);
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models';
+    const r = await fetch(url, { headers: { 'x-goog-api-key': GEMINI_API_KEY }, signal: AbortSignal.timeout(aiConfig.timeout) });
 
     if (!r.ok) {
-      const errorText = await r.text();
-      throw new Error(`API call failed with status ${r.status}: ${errorText}`);
+      throw new Error(`API call failed with status ${r.status}`);
     }
 
     const data = await r.json();
@@ -225,21 +142,15 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
     // 2. Optimize context nếu quá dài
     const optimizedPrompt = contextManager.optimize(prompt, '');
 
-    let modelName = PREFERRED_MODEL;
+    let modelName = aiProvider.modelFor(aiConfig.provider, 'quiz');
 
     try {
-        const picked = await getModelClient();
-        const modelClient = picked.client;
-        modelName = picked.name;
-
-        console.log(`[Quiz Generation] Sử dụng model: ${modelName}`);
-
-        const generation = await retryWithBackoff(async () => {
-            return await modelClient.generateContent({
-                contents: [{ role: "user", parts: [{ text: optimizedPrompt }] }],
-                generationConfig: jsonGenerationConfig
-            });
+        const generation = await aiProvider.generate('quiz', {
+            contents: [{ role: "user", parts: [{ text: optimizedPrompt }] }],
+            generationConfig: jsonGenerationConfig
         });
+        modelName = generation.model;
+        console.log(`[Quiz Generation] Sử dụng model: ${modelName}`);
 
         const jsonData = await extractJsonFromResponse(generation.response);
 
@@ -291,7 +202,6 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
         console.error(`[Quiz Generation] ❌ Lỗi (model: ${modelName}):`, errMsg);
 
         if (/not found|404|invalid api key/i.test(errMsg)) {
-            await listAvailableModels();
             throw new Error(`Model "${modelName}" không khả dụng.`);
         }
 
@@ -300,9 +210,6 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
 }
 
 async function generateWordsFromTopic(topic) {
-  if (!AI_ENABLED) {
-    throw new Error('Gemini API key không được cấu hình — không thể tạo từ vựng.');
-  }
   const prompt = `
 Tạo 10 từ vựng tiếng Anh quan trọng về chủ đề "${topic}".
 YÊU CẦU:
@@ -313,20 +220,10 @@ YÊU CẦU:
 { "words": [ { "word": "...", "definition": "...", "example": "..." } ] }
 `.trim();
 
-  let modelName = PREFERRED_MODEL;
-  let modelClient;
+  let modelName = aiProvider.modelFor(aiConfig.provider, 'words');
   try {
-    modelClient = genAI.getGenerativeModel({ model: modelName });
-  } catch (err) {
-    console.warn('Lỗi khi tạo model client với', modelName, err);
-  }
-
-  try {
-    // ... (Copy-paste code try...catch y hệt hàm trên) ...
-    if (!modelClient) throw new Error('Không tạo được model client');
-    const generation = await retryWithBackoff(async () => {
-        return await modelClient.generateContent(prompt);
-    });
+    const generation = await aiProvider.generate('words', prompt);
+    modelName = generation.model;
     const response = await generation.response;
     let textResp = await response.text();
     textResp = textResp.replace(/```json|```/g, '').trim();
@@ -344,11 +241,9 @@ YÊU CẦU:
   } catch (error) {
     // ... (Copy-paste code xử lý lỗi y hệt hàm trên) ...
     const errMsg = error?.message || String(error);
-    console.error('Lỗi khi gọi Gemini API (Vocab):', errMsg);
+    console.error('Lỗi khi gọi AI (Vocab):', errMsg);
     if (/not found|404|invalid/i.test(errMsg)) {
-      const models = await listAvailableModels();
       console.error('CÓ LỖI MODEL:', `Model "${modelName}" không khả dụng.`);
-      console.error(models.slice(0, 30).map(m => m.name).join('\n'));
       throw new Error(`Model "${modelName}" không khả dụng.`);
     }
     throw new Error('Không thể tạo bộ từ vựng từ AI: ' + errMsg);
@@ -357,9 +252,6 @@ YÊU CẦU:
 
 // Tạo 1 từ mới
 async function generateSingleWordFromTopic(topic) {
-  if (!AI_ENABLED) {
-    throw new Error('Gemini API key không được cấu hình — không thể tạo từ vựng.');
-  }
   const prompt = `
 Tạo 1 từ vựng tiếng Anh DUY NHẤT về chủ đề "${topic}".
 YÊU CẦU:
@@ -376,21 +268,10 @@ YÊU CẦU:
 }
   `.trim();
 
-  let modelName = PREFERRED_MODEL;
-  let modelClient;
-
+  let modelName = aiProvider.modelFor(aiConfig.provider, 'word');
   try {
-    modelClient = genAI.getGenerativeModel({ model: modelName });
-  } catch (err) {
-    console.warn("Lỗi tạo model client:", err);
-  }
-
-  try {
-    if (!modelClient) throw new Error("Không tạo được model client");
-
-    const generation = await retryWithBackoff(async () => {
-        return await modelClient.generateContent(prompt);
-    });
+    const generation = await aiProvider.generate('word', prompt);
+    modelName = generation.model;
     const response = generation.response;
     let textResp = await response.text();
 
@@ -417,10 +298,9 @@ YÊU CẦU:
 
   } catch (error) {
     const errMsg = error?.message || String(error);
-    console.error("Lỗi gọi Gemini API (Single Word):", errMsg);
+    console.error("Lỗi gọi AI (Single Word):", errMsg);
 
     if (/404|not found|invalid/i.test(errMsg)) {
-      const models = await listAvailableModels();
       console.error("MODEL KHÔNG HỢP LỆ:", modelName);
       console.error(models.slice(0, 30).map(m => m.name).join("\n"));
       throw new Error(`Model "${modelName}" không khả dụng.`);
@@ -458,20 +338,15 @@ ${text}
 ---
 `.trim();
 
-    let modelName = PREFERRED_MODEL;
+    let modelName = aiProvider.modelFor(aiConfig.provider, 'lecture');
 
     try {
-        const picked = await getModelClient();
-        const modelClient = picked.client;
-        modelName = picked.name;
-        
-        const generation = await retryWithBackoff(async () => {
-            return await modelClient.generateContent({
-                contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generationConfig: jsonGenerationConfig
-            });
+        const generation = await aiProvider.generate('lecture', {
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: jsonGenerationConfig
         });
-        
+        modelName = generation.model;
+
         const jsonData = await extractJsonFromResponse(generation.response);
 
         if (!jsonData.title || !Array.isArray(jsonData.sections)) {
@@ -480,9 +355,8 @@ ${text}
         return jsonData;
     } catch (error) {
         const errMsg = error?.message || String(error);
-        console.error('Lỗi khi gọi Gemini API (Lecture):', errMsg);
+        console.error('Lỗi khi gọi AI (Lecture):', errMsg);
         if (/not found|404|invalid api key/i.test(errMsg)) {
-            await listAvailableModels();
             throw new Error(`Model "${modelName}" không khả dụng.`);
         }
         throw new Error('Không thể tạo bài giảng từ AI: ' + errMsg);
@@ -542,15 +416,9 @@ async function generateMentorResponse(question, lectureContext = '', options = {
     let modelName = PREFERRED_MODEL;
 
     try {
-        const picked = await getModelClient();
-        const modelClient = picked.client;
-        modelName = picked.name;
-        
+        const generation = await aiProvider.generate('mentor', optimizedPrompt);
+        modelName = generation.model;
         console.log(`[Mentor Chat] Sử dụng model: ${modelName}`);
-        
-        const generation = await retryWithBackoff(async () => {
-            return await modelClient.generateContent(optimizedPrompt);
-        });
         const aiResponse = await generation.response;
         const answer = aiResponse.text().trim();
         
@@ -597,15 +465,11 @@ async function generateFlashcardsFromText(text, options = {}) {
     // 2. Optimize context
     const optimizedPrompt = contextManager.optimize(prompt, '');
 
-    const { client: modelClient, name: modelName } = await getModelClient();
-    console.log(`[Flashcard Generation] Sử dụng model: ${modelName}`);
-
-    const result = await retryWithBackoff(async () => {
-        return await modelClient.generateContent({
-            contents: [{ role: "user", parts: [{ text: optimizedPrompt }] }],
-            generationConfig: jsonGenerationConfig
-        });
+    const result = await aiProvider.generate('flashcards', {
+        contents: [{ role: "user", parts: [{ text: optimizedPrompt }] }],
+        generationConfig: jsonGenerationConfig
     });
+    console.log(`[Flashcard Generation] Sử dụng model: ${result.model}`);
 
     const response = await result.response;
     const data = await extractJsonFromResponse(response);

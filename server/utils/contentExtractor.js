@@ -31,9 +31,10 @@ class ContentExtractor {
    * Extract từ file PDF
    */
   static async extractFromPdf(buffer) {
+    let parser;
     try {
       // pdf-parse v2 API
-      const parser = new PDFParse({ data: buffer });
+      parser = new PDFParse({ data: buffer });
       const result = await parser.getText();
       
       return {
@@ -47,6 +48,8 @@ class ContentExtractor {
       };
     } catch (error) {
       throw new Error('Không thể đọc file PDF: ' + error.message);
+    } finally {
+      if (parser) await parser.destroy().catch(() => {});
     }
   }
 
@@ -236,38 +239,53 @@ class ContentExtractor {
       const zip = await JSZip.loadAsync(buffer);
       let text = '';
       
-      // Extract từ các slide
-      const slideFiles = Object.keys(zip.files).filter(name => 
-        name.startsWith('ppt/slides/slide') && name.endsWith('.xml')
-      );
-      
+      // Prefer declared presentation order (which may differ from filenames).
+      // Only actual DrawingML text, not layout/font metadata or attributes.
+      let slideFiles = Object.keys(zip.files)
+        .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+        .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
+      const parser = new xml2js.Parser();
+      if (zip.file('ppt/presentation.xml') && zip.file('ppt/_rels/presentation.xml.rels')) {
+        const posix = require('node:path').posix;
+        const presentation = await parser.parseStringPromise(await zip.file('ppt/presentation.xml').async('string'));
+        const relationships = await parser.parseStringPromise(await zip.file('ppt/_rels/presentation.xml.rels').async('string'));
+        const declaredIds = presentation['p:presentation']?.['p:sldIdLst']?.[0]?.['p:sldId'];
+        const relationshipById = new Map((relationships.Relationships?.Relationship || [])
+          .filter(rel => rel.$?.Type?.endsWith('/slide') && rel.$?.TargetMode !== 'External')
+          .map(rel => [rel.$.Id, posix.resolve('/ppt', rel.$.Target).slice(1)]));
+        if (declaredIds?.length) {
+          const declaredFiles = declaredIds.map(id => relationshipById.get(id.$?.['r:id']));
+          // Malformed relationship data: retain the deterministic numeric fallback,
+          // rather than silently omitting slides.
+          if (declaredFiles.every(path => path && slideFiles.includes(path)) &&
+              new Set(declaredFiles).size === declaredFiles.length) {
+            slideFiles = declaredFiles;
+          }
+        }
+      }
       for (const slideFile of slideFiles) {
         const slideXml = await zip.files[slideFile].async('string');
-        const parser = new xml2js.Parser();
         const result = await parser.parseStringPromise(slideXml);
-        
-        // Extract text từ slide
         const extractText = (obj) => {
-          if (!obj) return '';
-          if (typeof obj === 'string') return obj + ' ';
-          if (Array.isArray(obj)) {
-            return obj.map(extractText).join('');
+          if (!obj || typeof obj !== 'object') return [];
+          const parts = [];
+          for (const [key, value] of Object.entries(obj)) {
+            if (key === '$') continue;
+            if (key === 'a:t') {
+              for (const entry of Array.isArray(value) ? value : [value]) {
+                const raw = typeof entry === 'string' ? entry : entry?._;
+                if (typeof raw === 'string') parts.push(raw);
+              }
+            } else {
+              parts.push(...extractText(value));
+            }
           }
-          if (typeof obj === 'object') {
-            return Object.values(obj).map(extractText).join('');
-          }
-          return '';
+          return parts;
         };
-        
-        text += extractText(result) + '\n\n';
+        text += extractText(result).join(' ') + '\n\n';
       }
-      
-      // Clean up text
-      text = text
-        .replace(/\s+/g, ' ')
-        .replace(/\n+/g, '\n')
-        .trim();
-      
+      text = text.replace(/[ \t]+/g, ' ').trim();
+
       if (text.length < 50) {
         throw new Error('Không thể trích xuất đủ nội dung từ PPTX');
       }

@@ -29,6 +29,7 @@ const LectureSchema = new mongoose.Schema({
         size: Number
     },
     metadata: {
+        analysisFingerprint: { type: String, select: false },
         totalSections: Number,
         estimatedDuration: Number, // phút
         language: {
@@ -54,6 +55,7 @@ const LectureSchema = new mongoose.Schema({
 // Index để tìm kiếm nhanh
 LectureSchema.index({ userId: 1, createdAt: -1 });
 LectureSchema.index({ title: 'text' });
+LectureSchema.index({ userId: 1, 'metadata.analysisFingerprint': 1, createdAt: -1 });
 
 // Middleware để cập nhật lastAccessedAt
 LectureSchema.methods.markAccessed = function() {
