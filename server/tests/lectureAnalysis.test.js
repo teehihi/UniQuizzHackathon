@@ -73,3 +73,10 @@ test('failed cached generation not retained in memory', async () => {
   await assert.rejects(analyze(args), /provider timeout/);
   assert.deepEqual((await analyze(args)).ai, ai);
 });
+
+test('lecture cache key matches actual dedicated model and reasoning, not quiz model', () => {
+    const env = { AI_PROVIDER:'meta', META_API_KEY:'mock-only' };
+    assert.equal(fingerprint(input,'pdf',env),fingerprint(input,'pdf',{...env,META_COMPLEX_MODEL:'different-quiz'}));
+    assert.notEqual(fingerprint(input,'pdf',env),fingerprint(input,'pdf',{...env,META_LECTURE_MODEL:'different-lecture'}));
+    assert.notEqual(fingerprint(input,'pdf',env),fingerprint(input,'pdf',{...env,META_LECTURE_REASONING_EFFORT:'low'}));
+});

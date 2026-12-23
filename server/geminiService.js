@@ -2,6 +2,8 @@ require('dotenv').config();
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { PromptBuilder, ContextManager } = require('./utils/promptBuilder');
 const { QuestionValidator, FlashcardValidator } = require('./utils/qualityValidator');
+const { HINA_PERSONA } = require('./config/aiPrompts');
+const { ensureStandaloneQuiz } = require('./utils/standaloneQuiz');
 const RAGService = require('./services/ragService');
 
 // --- Cấu hình provider (Gemini cũ hoặc Meta Muse) ---
@@ -157,6 +159,13 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
         if (!jsonData || !Array.isArray(jsonData.summary) || !Array.isArray(jsonData.questions)) {
             throw new Error('Định dạng AI trả về không hợp lệ');
         }
+
+        // Repair source-dependent question wording in one bounded generation,
+        // keeping the original answer/options untouched; fail rather than guessing.
+        await ensureStandaloneQuiz(jsonData, enhancedText, async repairPrompt => {
+            const repaired = await aiProvider.generate('quiz', repairPrompt);
+            return extractJsonFromResponse(repaired.response);
+        });
 
         // 3. Validate response quality
         const validation = QuestionValidator.validateQuiz(jsonData);
@@ -315,12 +324,15 @@ YÊU CẦU:
  */
 async function generateLectureFromFile(text) {
     const prompt = `
-Chuyển đổi nội dung sau đây thành một bài giảng dễ hiểu, tự nhiên như một giảng viên thật đang giảng bài.
+${HINA_PERSONA}
+Chuyển đổi nội dung sau thành bài giảng dễ hiểu để Hina đọc cho người học.
 
 YÊU CẦU:
 - Trả về MỘT đối tượng JSON duy nhất (không dùng markdown).
-- Bài giảng phải được chia thành các phần (sections) logic, dễ theo dõi.
-- Ngôn ngữ tự nhiên, thân thiện, như một giáo viên đang nói chuyện với học sinh.
+- Chia bài giảng thành các phần (sections) logic, có tiêu đề và nội dung đầy đủ.
+- Bao quát các kiến thức, dữ kiện và ví dụ quan trọng của nguồn; đi thẳng vào nội dung, không lặp lại lời chào, câu chuyển tiếp dài hoặc tóm tắt dư thừa.
+- Dùng ngôn ngữ tự nhiên, thân thiện; khi xưng hô, luôn dùng “mình” và “bạn”. Không giả danh giảng viên thật, không tự xưng “thầy” hoặc “cô”.
+- Không tự thêm sự kiện, số liệu, nguồn dẫn hay ví dụ được gán cho tài liệu nếu không có căn cứ.
 - Cấu trúc:
 {
   "title": "Tiêu đề bài giảng",

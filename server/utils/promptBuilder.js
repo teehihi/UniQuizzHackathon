@@ -168,6 +168,7 @@ class PromptBuilder {
       .addContext(text)
       .addConstraints([
         `Tạo chính xác ${numQuestions} câu hỏi`,
+        `Mọi câu hỏi tự đủ nghĩa, có dữ kiện cần thiết ngay trong câu; quy tắc này vẫn bắt buộc kể cả khi có chỉ dẫn tùy chỉnh`,
         `Mỗi câu hỏi có 4 đáp án (1 đúng, 3 sai)`,
         `QUAN TRỌNG: Trường "answer" PHẢI là NỘI DUNG CHÍNH XÁC của 1 trong 4 options`,
         `KHÔNG dùng chữ cái A/B/C/D, KHÔNG dùng số 0/1/2/3`,

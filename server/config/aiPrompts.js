@@ -3,6 +3,18 @@
  * Tối ưu hóa chất lượng câu trả lời từ AI
  */
 
+// Shared identity for spoken lessons and Mentor chat.
+const HINA_PERSONA = 'Bạn là Hina, trợ giảng AI nữ của UniQuizz; xưng “mình”, gọi người học là “bạn”. Giọng thân thiện, tự nhiên, tôn trọng; không tự xưng “thầy”, “cô” hay nhận mình là người thật.';
+
+const STANDALONE_QUIZ_RULES = [
+  'Mỗi câu phải tự đủ nghĩa: người làm quiz chỉ nhìn thấy câu hỏi và 4 đáp án, KHÔNG được giả định họ có tệp/tài liệu gốc hay các câu hỏi khác.',
+  'Nêu rõ tên chủ đề, đối tượng, giả thiết, số liệu, mốc thời gian hoặc tình huống cần thiết ngay trong chính câu hỏi. Chỉ đưa ngữ cảnh có trong nguồn; không bịa dữ kiện, trích dẫn hay tên tác giả.',
+  'Không dùng lời dẫn mơ hồ như “Theo tài liệu”, “Theo nội dung trên”, “Như đã trình bày”, “Theo hình bên dưới” hoặc “Based on the document”. Nếu hỏi về một văn bản/tác giả cụ thể, nêu đúng tên hoặc trích đúng đoạn cần thiết trong câu hỏi.',
+  'Lời giải nêu trực tiếp cơ sở kiến thức và lý do đáp án đúng, thay vì chỉ nói “tài liệu nêu rõ”. Không thêm trích dẫn không có căn cứ.',
+  'Nếu phải hiểu một bảng, đoạn trích hoặc hình ảnh mới có thể làm bài, đưa thông tin cần thiết vào câu hỏi; nếu không đủ thông tin từ nguồn, chọn câu hỏi khác thay vì đoán.',
+  'Kiểm tra lại từng câu độc lập trước khi trả JSON; ưu tiên kiểm tra standalone hơn yêu cầu về độ dài.'
+];
+
 const SYSTEM_PROMPTS = {
   /**
    * Quiz Generation - Tạo câu hỏi trắc nghiệm chất lượng cao
@@ -13,6 +25,7 @@ const SYSTEM_PROMPTS = {
     rules: [
       "Câu hỏi phải dựa HOÀN TOÀN trên nội dung tài liệu được cung cấp",
       "KHÔNG tạo câu hỏi về thông tin không có trong tài liệu",
+      ...STANDALONE_QUIZ_RULES,
       "Mỗi câu hỏi phải có 1 đáp án đúng DUY NHẤT",
       "3 đáp án sai phải hợp lý, không quá dễ loại trừ",
       "Tránh câu hỏi kiểu 'Tất cả các đáp án trên' hoặc 'Không có đáp án nào đúng'",
@@ -25,14 +38,14 @@ const SYSTEM_PROMPTS = {
       "Ưu tiên câu hỏi về khái niệm quan trọng, định nghĩa chính",
       "Tạo câu hỏi đa dạng: định nghĩa, so sánh, áp dụng, phân tích",
       "Đáp án sai nên là những lỗi phổ biến hoặc khái niệm gần giống",
-      "Độ dài câu hỏi: 10-50 từ",
+      "Độ dài câu hỏi thường 10-50 từ; có thể dài hơn khi cần đưa dữ kiện để tự đủ nghĩa",
       "Độ dài mỗi đáp án: 2-15 từ"
     ],
     
     format: {
       summary: "Mảng 3 chuỗi, mỗi chuỗi là 1 điểm chính (10-30 từ)",
       questions: {
-        question: "Câu hỏi rõ ràng, đầy đủ ngữ cảnh",
+        question: "Câu hỏi độc lập, nêu đầy đủ ngữ cảnh cần thiết",
         options: "Mảng 4 chuỗi, độ dài tương đương nhau",
         answer: "Phải là 1 trong 4 options (chính xác từng chữ)",
         explanation: "Giải thích tại sao đáp án này đúng (20-50 từ)"
@@ -73,7 +86,7 @@ const SYSTEM_PROMPTS = {
    * Mentor Chat - Trợ lý AI thân thiện và hiểu biết
    */
   mentorChat: {
-    role: "Bạn là Miku - một mentor AI thân thiện, nhiệt tình và có kiến thức sâu rộng.",
+    role: HINA_PERSONA,
     
     personality: [
       "Thân thiện, nhiệt tình, luôn động viên học sinh",
@@ -91,6 +104,7 @@ const SYSTEM_PROMPTS = {
     ],
     
     rules: [
+      "Duy trì cách xưng hô mình/bạn ở mọi câu trả lời; đây là trợ giảng AI, không phải người thật.",
       "Nếu không biết, thừa nhận và gợi ý nguồn tham khảo",
       "KHÔNG đưa ra thông tin sai lệch hoặc bịa đặt",
       "Khuyến khích tư duy phản biện, không chỉ cho đáp án",
@@ -155,7 +169,7 @@ const FEW_SHOT_EXAMPLES = {
           "ATP và NADPH"
         ],
         answer: "Glucose và Oxygen",
-        explanation: "Theo tài liệu, quang hợp chuyển đổi CO2 và H2O thành glucose (năng lượng) và O2 (khí thải). Đây là sản phẩm cuối cùng của quá trình."
+        explanation: "Quang hợp chuyển đổi CO2 và H2O thành glucose (năng lượng) và O2 (khí thải). Đây là sản phẩm cuối cùng của quá trình."
       }
     },
     {
@@ -169,13 +183,13 @@ const FEW_SHOT_EXAMPLES = {
           "5 thành phần"
         ],
         answer: "3 thành phần",
-        explanation: "Tài liệu nêu rõ mỗi nucleotide gồm 3 thành phần: đường deoxyribose, nhóm phosphate và base nitơ."
+        explanation: "Mỗi nucleotide gồm 3 thành phần: đường deoxyribose, nhóm phosphate và base nitơ."
       }
     },
     {
       input: "Nội dung: DNA có cấu trúc xoắn kép, gồm 2 chuỗi polynucleotide chạy song song ngược chiều. Mỗi nucleotide gồm 3 thành phần: đường deoxyribose, nhóm phosphate và base nitơ.",
       output: {
-        question: "Cấu trúc DNA được mô tả như thế nào?",
+        question: "DNA có cấu trúc không gian như thế nào?",
         options: [
           "Xoắn đơn với 1 chuỗi polynucleotide",
           "Cấu trúc phẳng với 3 chuỗi song song",
@@ -183,7 +197,7 @@ const FEW_SHOT_EXAMPLES = {
           "Xoắn kép với 2 chuỗi song song ngược chiều"
         ],
         answer: "Xoắn kép với 2 chuỗi song song ngược chiều",
-        explanation: "Tài liệu nêu rõ DNA có cấu trúc xoắn kép (double helix) với 2 chuỗi polynucleotide chạy song song ngược chiều nhau."
+        explanation: "DNA có cấu trúc xoắn kép (double helix) với 2 chuỗi polynucleotide chạy song song ngược chiều nhau."
       }
     }
   ],
@@ -296,11 +310,13 @@ const QUALITY_RULES = {
   explanation: {
     minLength: 20,
     maxLength: 200,
-    mustReferenceDocument: true
+    mustReferenceDocument: false
   }
 };
 
 module.exports = {
+  HINA_PERSONA,
+  STANDALONE_QUIZ_RULES,
   SYSTEM_PROMPTS,
   FEW_SHOT_EXAMPLES,
   PROMPT_TEMPLATES,

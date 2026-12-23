@@ -21,7 +21,7 @@ const schemas = {
 };
 const tasks = {
     quiz: { complex: true, tokens: 16384 },
-    lecture: { complex: true, tokens: 16384 },
+    lecture: { tokens: 16384 },
     words: { tokens: 4096 },
     word: { tokens: 1024 },
     flashcards: { tokens: 16384 },
@@ -39,9 +39,13 @@ function config(env = process.env) {
         models: {
             meta: env.META_MODEL || 'muse-ember-1.1',
             metaComplex: env.META_COMPLEX_MODEL || 'muse-spark-1.3',
+            // Lecture conversion is usually extractive; reserve the more expensive
+            // reasoning model for quiz generation unless explicitly overridden.
+            metaLecture: env.META_LECTURE_MODEL || env.META_MODEL || 'muse-ember-1.1',
             gemini: env.GEMINI_MODEL || 'gemini-2.5-flash-lite'
         },
         keys: { meta: env.META_API_KEY || env.MODEL_API_KEY, gemini: env.GEMINI_API_KEY },
+        lectureReasoning: env.META_LECTURE_REASONING_EFFORT === 'low' ? 'low' : 'minimal',
         timeout: Math.max(1000, Math.min(120000, Number(env.AI_REQUEST_TIMEOUT_MS) || 45000))
     };
 }
@@ -59,12 +63,12 @@ function promptText(input) {
     return (input?.contents || []).flatMap(c => c.parts || []).map(p => p.text || '').join('\n');
 }
 
-async function requestMeta({ key, model, task, input, timeout, fetchImpl }) {
+async function requestMeta({ key, model, task, input, timeout, fetchImpl, lectureReasoning }) {
     const text = promptText(input);
     const body = {
         model,
         messages: [{ role: 'user', content: text }],
-        reasoning_effort: tasks[task].complex ? 'low' : 'minimal',
+        reasoning_effort: task === 'lecture' ? lectureReasoning : tasks[task].complex ? 'low' : 'minimal',
         max_completion_tokens: tasks[task].tokens,
         store: false
     };
@@ -110,7 +114,7 @@ function createAIProvider({ env = process.env, fetchImpl = global.fetch, geminiF
     const cfg = config(env);
     function modelFor(provider, task) {
         return provider === 'meta'
-            ? (tasks[task].complex ? cfg.models.metaComplex : cfg.models.meta)
+            ? (task === 'lecture' ? cfg.models.metaLecture : tasks[task].complex ? cfg.models.metaComplex : cfg.models.meta)
             : cfg.models.gemini;
     }
     function statusOf(error) {
@@ -130,7 +134,7 @@ function createAIProvider({ env = process.env, fetchImpl = global.fetch, geminiF
             const model = modelFor(provider, task);
             for (let attempt = 0; attempt < 2; attempt++) {
                 try {
-                    if (provider === 'meta') return await requestMeta({ key: cfg.keys.meta, model, task, input, timeout: cfg.timeout, fetchImpl });
+                    if (provider === 'meta') return await requestMeta({ key: cfg.keys.meta, model, task, input, timeout: cfg.timeout, fetchImpl, lectureReasoning: cfg.lectureReasoning });
                     const client = geminiFactory(cfg.keys.gemini).getGenerativeModel({ model });
                     const request = schemas[task] && typeof input === 'string' ? {
                         contents: [{ role: 'user', parts: [{ text: input }] }],

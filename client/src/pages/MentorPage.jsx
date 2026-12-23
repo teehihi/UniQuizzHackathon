@@ -7,6 +7,7 @@ import api from "../api";
 const HinaAvatar = lazy(() => import("../components/HinaAvatar"));
 const hasHinaAsset = true;
 import "./MentorPage.css";
+import { chooseMentorVoice, mentorVoiceOptions, vietnameseVoices } from "./mentorVoicePolicy.mjs";
 
 function ChatPanel({
   messages,
@@ -246,10 +247,7 @@ export default function MentorPage() {
     pitch: 1.0, // Web Speech API: 0-2
     volume: 1.0,
   });
-  const [showVoiceSettings, setShowVoiceSettings] = useState(false);
-  const [availableVoices, setAvailableVoices] = useState([]);
   const [webSpeechVoices, setWebSpeechVoices] = useState([]);
-  const [googleCloudAvailable, setGoogleCloudAvailable] = useState(false);
   const [vieNeuAvailable, setVieNeuAvailable] = useState(false);
   const [vieNeuVoice, setVieNeuVoice] = useState("");
   const [voiceNotice, setVoiceNotice] = useState("");
@@ -258,6 +256,16 @@ export default function MentorPage() {
   const onAvatarReady = useCallback(({mouth}) => { setAvatarMode("hina"); setMouthReady(mouth); }, []);
   const onAvatarError = useCallback(() => setAvatarMode("miku"), []);
   const [webSpeechAvailable, setWebSpeechAvailable] = useState(false);
+  const [voiceStatusLoaded, setVoiceStatusLoaded] = useState(false);
+  const [azureAvailable, setAzureAvailable] = useState(false);
+  const [azureVoices, setAzureVoices] = useState([]);
+  const voiceCapabilities = {
+    azureVoices: azureAvailable ? azureVoices : [],
+    vieNeuVoice: vieNeuAvailable ? vieNeuVoice : "",
+    browserVoices: webSpeechAvailable ? webSpeechVoices : [],
+  };
+  const voiceOptions = mentorVoiceOptions(voiceCapabilities);
+  const chosenVoice = chooseMentorVoice(ttsConfig, voiceCapabilities);
 
   const lectureContextRef = useRef("");
   const live2dRef = useRef(null);
@@ -330,11 +338,7 @@ export default function MentorPage() {
       const loadVoices = () => {
         const voices = window.speechSynthesis.getVoices();
         // Filter Vietnamese voices
-        const viVoices = voices.filter(voice => 
-          voice.lang.startsWith('vi') || 
-          voice.lang.includes('VN') ||
-          voice.name.toLowerCase().includes('vietnam')
-        );
+        const viVoices = vietnameseVoices(voices);
         setWebSpeechVoices(viVoices);
         console.log(`📋 Loaded ${viVoices.length} Vietnamese voices`);
       };
@@ -355,30 +359,27 @@ export default function MentorPage() {
 
   // Load voice config và check Google Cloud TTS status
   useEffect(() => {
+    let active = true;
     const loadVoiceConfig = async () => {
       try {
         // Check Google Cloud TTS status
         const statusResponse = await api.get("/mentor/tts/status");
-        setGoogleCloudAvailable(statusResponse.data.googleCloudTTS);
+        if (!active) return;
+        setVoiceStatusLoaded(true);
+        setAzureAvailable(Boolean(statusResponse.data.azureTTS));
+        setAzureVoices(statusResponse.data.azureVoices || []);
         setVieNeuAvailable(Boolean(statusResponse.data.vieNeuTTS));
         setVieNeuVoice(statusResponse.data.vieNeuVoice || "");
         console.log("🎤 TTS Status:", statusResponse.data);
 
         // Load voice config
         const response = await api.get("/mentor/voice-config");
+        if (!active) return;
         const config = response.data;
-        
-        // Xác định engine mặc định
-        let defaultEngine = config.engine || (statusResponse.data.vieNeuTTS ? "vieneu" : webSpeechAvailable ? "web-speech" : "google-translate");
-        
-        // Nếu engine được lưu là web-speech nhưng không available, fallback
-        if (defaultEngine === 'web-speech' && !webSpeechAvailable) {
-          defaultEngine = 'google-translate';
-        }
-        
-        if (defaultEngine === "vieneu" && !statusResponse.data.vieNeuTTS) defaultEngine = webSpeechAvailable ? "web-speech" : "google-translate";
+        // Keep the saved preference; capability changes (including voices loaded
+        // asynchronously) are handled separately for rendering and playback.
         setTtsConfig({
-          engine: defaultEngine,
+          engine: config.engine || (statusResponse.data.vieNeuTTS ? "vieneu" : "web-speech"),
           gender: config.gender || "female",
           voiceName: config.voiceName || "",
           rate: config.rate || 1.0,
@@ -386,56 +387,43 @@ export default function MentorPage() {
           volume: config.volume ?? 1.0,
         });
 
-        // Load available voices nếu Google Cloud TTS có sẵn
-        if (statusResponse.data.googleCloudTTS) {
-          const voicesResponse = await api.get("/mentor/tts/voices?language=vi-VN");
-          setAvailableVoices(voicesResponse.data.voices || []);
-          console.log(`📋 Loaded ${voicesResponse.data.voices?.length || 0} Google Cloud voices`);
-        }
       } catch (error) {
         console.error("Lỗi khi load voice config:", error);
-        setGoogleCloudAvailable(false);
+        if (active) setVoiceStatusLoaded(false);
       }
     };
 
     loadVoiceConfig();
-  }, [webSpeechAvailable]);
+    return () => { active = false; };
+  }, []);
 
-  // Hàm lưu voice config
-  const saveVoiceConfig = async () => {
+  const selectVoice = async (voiceId) => {
+    const selected = voiceOptions.find(voice => voice.id === voiceId);
+    if (!selected) return;
+    cancelSpeech();
+    setIsPlaying(false); setIsPaused(false);
+    const config = { ...ttsConfig, engine: selected.engine, voiceName: selected.voiceName, gender: "female", pitch: selected.engine === "web-speech" ? 1 : 0 };
+    setTtsConfig(config);
     try {
-      await api.put("/mentor/voice-config", {
-        engine: ttsConfig.engine,
-        gender: ttsConfig.gender,
-        language: "vi",
-        voiceName: ttsConfig.voiceName,
-        rate: ttsConfig.rate,
-        pitch: ttsConfig.pitch,
-        volume: ttsConfig.volume,
-      });
-
-      setVoiceNotice("Đã lưu cấu hình giọng đọc.");
-      setShowVoiceSettings(false);
-    } catch (error) {
-      console.error("Lỗi khi lưu voice config:", error);
-      alert(
-        "Lỗi khi lưu cấu hình:\n" +
-          (error.response?.data?.message || error.message)
-      );
+      await api.put("/mentor/voice-config", { ...config, language: "vi" });
+      setVoiceNotice("Đã chọn giọng " + selected.label + ".");
+    } catch {
+      setVoiceNotice("Đã đổi giọng cho phiên này, nhưng chưa lưu được lựa chọn.");
     }
   };
 
   // SpeechSynthesis cannot expose PCM; Hina stays at a neutral mouth for that engine.
-  const speakWithWebSpeech = (text, onEnd, id) => {
-    if (!webSpeechAvailable) { setVoiceNotice("Trình duyệt không hỗ trợ giọng đọc."); setIsPlaying(false); return; }
+  const speakWithWebSpeech = (text, onEnd, id, voiceName) => {
+    const voices = vietnameseVoices(window.speechSynthesis?.getVoices() || []);
+    if (!voices.length) { setVoiceNotice("Thiết bị chưa có giọng tiếng Việt."); setIsPlaying(false); setIsPaused(false); return; }
     const utterance = new SpeechSynthesisUtterance(text);
     utteranceRef.current = utterance;
     utterance.lang = "vi-VN";
-    const voice = webSpeechVoices.find(v => v.name === ttsConfig.voiceName) ||
-      webSpeechVoices.find(v => /HoaiMy|Linh|female/i.test(v.name)) || webSpeechVoices[0];
-    if (voice) utterance.voice = voice;
+    const voice = voices.find(v => v.name === voiceName) ||
+      voices.find(v => /HoaiMy|Hoài My|Linh|female/i.test(v.name)) || voices[0];
+    utterance.voice = voice;
     utterance.rate = ttsConfig.rate;
-    utterance.pitch = ttsConfig.engine === "web-speech" ? ttsConfig.pitch : 1;
+    utterance.pitch = 1;
     utterance.volume = ttsConfig.volume;
     utterance.onstart = () => { if (id === generation.current) live2dRef.current?.startSpeaking(); };
     utterance.onend = () => {
@@ -448,7 +436,7 @@ export default function MentorPage() {
       if (id !== generation.current) return;
       utteranceRef.current = null;
       live2dRef.current?.stopSpeaking();
-      setVoiceNotice("Không phát được giọng tiếng Việt trên thiết bị này. Hãy chọn công cụ đọc khác.");
+      setVoiceNotice("Không phát được giọng tiếng Việt trên thiết bị này. Hãy chọn giọng đọc khác.");
       setIsPlaying(false); setIsPaused(false);
     };
     window.speechSynthesis.speak(utterance);
@@ -460,22 +448,29 @@ export default function MentorPage() {
     const id = generation.current;
     unlockAudio();
     setVoiceNotice("");
-    if (ttsConfig.engine === "web-speech") {
-      speakWithWebSpeech(text, onEnd, id);
+    const browserVoices = vietnameseVoices(window.speechSynthesis?.getVoices() || []);
+    const selected = chooseMentorVoice(ttsConfig, { ...voiceCapabilities, browserVoices });
+    const engine = selected?.engine;
+    if (!engine) {
+      setVoiceNotice("Chưa có giọng đọc tiếng Việt khả dụng trên thiết bị.");
+      setIsPlaying(false); setIsPaused(false);
       return;
     }
-    const engine = ttsConfig.engine;
-    const path = engine === "vieneu" ? "/mentor/tts/vieneu-synthesize" :
-      engine === "google-cloud" ? "/mentor/tts/google-synthesize" : "/mentor/tts/synthesize";
+    if (engine === "web-speech") {
+      setVoiceNotice("Đang dùng giọng tiếng Việt của thiết bị; khẩu hình 3D không đồng bộ ở chế độ này.");
+    }
+    if (engine === "web-speech") {
+      speakWithWebSpeech(text, onEnd, id, selected.voiceName);
+      return;
+    }
+    const path = engine === "azure" ? "/mentor/tts/azure-synthesize" : "/mentor/tts/vieneu-synthesize";
     const controller = new AbortController();
     requestRef.current = controller;
     pendingAudio.current = true;
     try {
       const response = await api.post(path, {
         text,
-        options: { language: engine === "google-cloud" ? "vi-VN" : "vi", gender: engine === "google-cloud" ? ttsConfig.gender.toUpperCase() : ttsConfig.gender,
-          voiceName: engine === "vieneu" ? undefined : ttsConfig.voiceName || null,
-          rate: 1, pitch: engine === "google-cloud" ? ttsConfig.pitch : undefined, volume: engine === "google-cloud" ? 0 : 1 },
+        ...(engine === "azure" ? { voiceId: selected.voiceName } : {}),
       }, { responseType: "arraybuffer", headers: { Accept: "audio/*" }, timeout: 90000, signal: controller.signal });
       if (id !== generation.current) return;
       const type = response.headers["content-type"];
@@ -512,7 +507,7 @@ export default function MentorPage() {
       if (id !== generation.current) return;
       pendingAudio.current = false;
       disposeAudio();
-      if (webSpeechAvailable && !pausedRef.current) {
+      if (vietnameseVoices(window.speechSynthesis?.getVoices() || []).length > 0 && !pausedRef.current) {
         setVoiceNotice("Giọng máy chủ không khả dụng; đang dùng giọng tiếng Việt của trình duyệt. Khẩu hình 3D không đồng bộ ở chế độ này.");
         speakWithWebSpeech(text, onEnd, id);
       } else {
@@ -694,14 +689,16 @@ export default function MentorPage() {
   const sectionCount = lecture?.sections?.length || 0;
   const activeSection = lecture?.sections?.[currentSectionIndex];
   const reading = isPlaying && !isPaused;
-  const updateVoice = (key, value) => setTtsConfig(prev => ({...prev, [key]: value}));
   return (
     <div className="mentor-page min-h-screen flex flex-col">
       <Header />
       <main className="mentor-shell grow">
         <div className="mentor-heading">
           <div><p className="mentor-eyebrow">UNIQUIZZ / GÓC HỌC TẬP</p><h1>Mentor AI</h1><p>Biến tài liệu thành một buổi học có thể trò chuyện.</p></div>
-          <button className="mentor-secondary" onClick={() => setShowVoiceSettings(v => !v)} aria-expanded={showVoiceSettings}>Cài đặt giọng đọc</button>
+          <div className="mentor-actions mentor-form-grid"><label>Giọng đọc<select aria-label="Giọng đọc Mentor" value={chosenVoice?.id || ""} disabled={!voiceOptions.length} onChange={e => selectVoice(e.target.value)}>
+            {!voiceOptions.length && <option value="">{voiceStatusLoaded ? "Chưa có giọng tiếng Việt" : "Đang nhận diện giọng đọc…"}</option>}
+            {voiceOptions.map(voice => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
+          </select></label><button className="mentor-secondary" disabled={!chosenVoice} onClick={() => {setIsPlaying(false);setIsPaused(false);speakText("Xin chào, mình là Hina, trợ giảng của UniQuizz.");}}>Nghe thử</button></div>
         </div>
         <div className="mentor-layout">
           <section className="mentor-main">
@@ -727,24 +724,6 @@ export default function MentorPage() {
               </div>
               {voiceNotice && <p role="status" className="mentor-notice">{voiceNotice}</p>}
             </article>
-            {showVoiceSettings && <article className="mentor-panel mentor-voice">
-              <div className="mentor-card-heading"><div><h2>Giọng đọc</h2><p>Điều chỉnh cách Mentor trò chuyện cùng bạn.</p></div><button className="mentor-secondary" onClick={() => setShowVoiceSettings(false)}>Đóng</button></div>
-              <div className="mentor-form-grid">
-                <label>Công cụ đọc<select value={ttsConfig.engine} onChange={e => { const engine=e.target.value; cancelSpeech(); setIsPlaying(false); setIsPaused(false); setTtsConfig(prev => ({...prev, engine, voiceName:"", pitch:engine==="web-speech"?1:0})); }}>
-                  {vieNeuAvailable && <option value="vieneu">VieNeu-TTS · {vieNeuVoice || "Giọng Việt"}</option>}
-                  {webSpeechAvailable && <option value="web-speech">Giọng trên thiết bị</option>}
-                  <option value="google-translate">Google Translate (máy chủ)</option>
-                  {googleCloudAvailable && <option value="google-cloud">Google Cloud (có thể tính phí)</option>}
-                </select></label>
-                {ttsConfig.engine === "vieneu" ? <p className="mentor-subtle">Giọng {vieNeuVoice || "mặc định"} được đặt trên máy chủ.</p> : <label>Giọng đọc<select value={ttsConfig.voiceName} onChange={e => updateVoice("voiceName", e.target.value)}><option value="">Giọng mặc định</option>{(ttsConfig.engine === "web-speech" ? webSpeechVoices : ttsConfig.engine === "google-cloud" ? availableVoices : []).map(v => <option key={v.name} value={v.name}>{v.name}</option>)}</select></label>}
-                {ttsConfig.engine !== "vieneu" && <label>Loại giọng<select value={ttsConfig.gender} onChange={e => updateVoice("gender", e.target.value)}><option value="female">Nữ</option><option value="male">Nam</option></select></label>}
-                <label>Tốc độ <span>{ttsConfig.rate.toFixed(1)}×</span><input type="range" min=".5" max="2" step=".1" value={ttsConfig.rate} onChange={e => updateVoice("rate", Number(e.target.value))} /></label>
-                {ttsConfig.engine !== "vieneu" && ttsConfig.engine !== "google-translate" && <label>Cao độ <span>{ttsConfig.pitch}</span><input type="range" min={ttsConfig.engine==="web-speech"?0:-10} max={ttsConfig.engine==="web-speech"?2:10} step=".1" value={ttsConfig.pitch} onChange={e => updateVoice("pitch",Number(e.target.value))} /></label>}
-                <label>Âm lượng <span>{Math.round(ttsConfig.volume*100)}%</span><input type="range" min="0" max="1" step=".05" value={ttsConfig.volume} onChange={e => updateVoice("volume",Number(e.target.value))} /></label>
-              </div>
-              <p className="mentor-subtle">{ttsConfig.engine==="web-speech" ? "Giọng trên thiết bị không cung cấp dữ liệu PCM để điều khiển khẩu hình 3D." : "Khẩu hình 3D bám theo biên độ âm thanh, chưa phân biệt từng âm vị."}</p>
-              <div className="mentor-actions"><button className="mentor-secondary" onClick={() => {setIsPlaying(false);setIsPaused(false);speakText("Xin chào, mình là trợ giảng của UniQuizz.");}}>Nghe thử</button><button className="mentor-secondary" onClick={cancelSpeech}>Dừng nghe</button><button className="mentor-primary" onClick={saveVoiceConfig}>Lưu cấu hình</button></div>
-            </article>}
             <article className="mentor-panel">
               <div className="mentor-card-heading"><div><p className="mentor-eyebrow">01 / TÀI LIỆU</p><h2>Tài liệu học</h2><p>Chọn tệp PDF, Word, PowerPoint hoặc văn bản.</p></div></div>
               <label className="mentor-upload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg><span><strong>{isLoading ? "Đang xử lý…" : "Chọn tài liệu"}</strong><small>.pdf · .docx · .pptx · .txt</small></span><input type="file" accept=".pdf,.docx,.pptx,.txt" onChange={handleFileUpload} disabled={isLoading} /></label>

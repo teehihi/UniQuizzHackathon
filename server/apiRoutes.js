@@ -1074,7 +1074,7 @@ router.get('/mentor/voice-config', verifyToken, async (req, res) => {
     if (!v) {
       v = new Voice({
         userId: req.userId,
-        engine: 'web-speech',
+        engine: azureTTSService.getConfig() ? 'azure' : vieNeuTTSService.isAvailable() ? 'vieneu' : 'web-speech',
         gender: 'female',
         language: 'vi',
         voiceName: '',
@@ -1095,6 +1095,9 @@ router.get('/mentor/voice-config', verifyToken, async (req, res) => {
 router.put('/mentor/voice-config', verifyToken, async (req, res) => {
   try {
     const { engine, gender, language, voiceName, rate, pitch, volume } = req.body;
+    if (engine === 'azure' && voiceName && !azureTTSService.isVoiceAllowed(voiceName)) {
+      return res.status(400).json({ message: 'Giọng đọc không hợp lệ.' });
+    }
 
     let v = await Voice.findOne({ userId: req.userId });
     if (!v) v = new Voice({ userId: req.userId });
@@ -1147,6 +1150,29 @@ router.post('/mentor/tts/synthesize', verifyToken, async (req, res) => {
 
   } catch (error) {
     res.status(500).json({ message: 'Lỗi server: ' + error.message });
+  }
+});
+
+// Optional Azure Speech service (select the F0 pricing tier in Azure).
+const azureTTSService = require('./services/azureTTSService');
+
+router.post('/mentor/tts/azure-synthesize', verifyToken, async (req, res) => {
+  const { text, voiceId = azureTTSService.VOICE } = req.body || {};
+  if (!azureTTSService.isVoiceAllowed(voiceId)) {
+    return res.status(400).json({ message: 'Giọng đọc không hợp lệ.', fallback: true });
+  }
+  if (typeof text !== 'string' || !text.trim() || text.length > azureTTSService.MAX_TEXT_LENGTH) {
+    return res.status(400).json({ message: 'Nội dung đọc không hợp lệ (tối đa 5000 ký tự).', fallback: true });
+  }
+  if (!azureTTSService.getConfig()) {
+    return res.status(503).json({ message: 'Azure Speech chưa được cấu hình.', fallback: true });
+  }
+  try {
+    const audio = await azureTTSService.synthesizeSpeech(text, { voiceId });
+    res.set({ 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'private, no-store' });
+    res.send(audio);
+  } catch {
+    res.status(503).json({ message: 'Azure Speech tạm thời không khả dụng.', fallback: true });
   }
 });
 
@@ -1265,15 +1291,19 @@ router.get('/mentor/tts/voices', verifyToken, async (req, res) => {
 router.get('/mentor/tts/status', verifyToken, (req, res) => {
   const isAvailable = googleTTSService.isAvailable();
   const vieNeuConfig = vieNeuTTSService.getConfig();
+  const azureConfig = azureTTSService.getConfig();
   res.json({
     googleCloudTTS: isAvailable,
+    azureTTS: Boolean(azureConfig),
+    azureVoice: azureConfig?.voice || null,
+    azureVoices: azureConfig ? azureTTSService.VOICES.map(({ id, label }) => ({ id, label })) : [],
     googleDefaultVoice: googleTTSService.getRecommendedVoice('vi-VN', 'FEMALE'),
     vieNeuTTS: Boolean(vieNeuConfig),
     vieNeuVoice: vieNeuConfig?.voice || null,
-    fallbackTTS: true, // Google Translate TTS luôn có
-    message: vieNeuConfig ? 'VieNeu TTS is configured' : isAvailable 
+    fallbackTTS: true, // Legacy endpoint is registered; availability not probed.
+    message: vieNeuConfig ? 'VieNeu TTS is configured' : azureConfig ? 'Azure Speech is configured' : isAvailable 
       ? 'Google Cloud TTS is available' 
-      : 'Using fallback TTS (Google Translate)'
+      : 'No server TTS provider configured; browser and explicit legacy options are separate'
   });
 });
 

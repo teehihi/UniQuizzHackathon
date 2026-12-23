@@ -25,8 +25,10 @@ installations without a Meta key stay on Gemini. TTS configuration is independen
 Use Meta Standard mode; the application does not provide any tools or learner
 identifiers to the model and requests no completion storage.
 
-Ember handles Mentor, vocabulary and flashcards. Spark handles lecture generation
-and quiz. Structured outputs use the documented Chat Completions schema format,
+Ember handles Mentor, vocabulary, flashcards and lecture generation by default.
+Spark handles quiz generation. The optional `META_LECTURE_MODEL=muse-spark-1.3`
+changes only lecture generation; `META_LECTURE_REASONING_EFFORT=low` increases
+lecture reasoning (default: minimal). Structured outputs use the documented Chat Completions schema format,
 with existing application validators. Retries are bounded; only explicit
 fallback is used. Network/provider errors do not include API response bodies.
 
@@ -43,3 +45,34 @@ Official references:
 Tests: `node --test tests/aiProvider.test.js tests/lectureAnalysis.test.js`.
 These use synthetic data and mock providers; no real provider calls or billable
 usage. Verify credentials and requests after deploying on Render.
+
+## Optional Azure Speech (Vietnamese female voice)
+
+1. In the Azure portal, create **Speech** (Speech Services), select a supported
+   region and choose **Free F0** only. Do not choose a paid tier.
+2. Open the Speech resource: **Keys and Endpoint**. Copy either resource key and
+   the resource's actual region identifier (e.g., `southeastasia`).
+3. On the Render **backend** service, add these variables and save:
+
+```dotenv
+AZURE_SPEECH_KEY=
+AZURE_SPEECH_REGION=southeastasia
+```
+
+Replace the example region with the resource's actual region. Keep the key
+private and do not add it to Vercel or the client bundle.
+4. After the backend is deployed, open Mentor and choose a voice directly in
+   the **Giọng đọc** dropdown. Hoài My is the default; Ava and Emma are
+   multilingual neural female voices configured to speak Vietnamese. The
+   server allows only these fixed Azure voice IDs. No provider configuration
+   is shown to learners; the selected voice is saved automatically.
+5. Without Azure configuration, the dropdown shows configured VieNeu and/or
+   installed Vietnamese browser voices. Google Translate and Google Cloud
+   are not automatically selected. The system does not send an Azure
+   request until a learner actually asks to play speech.
+
+F0 is a limited free quota, not unlimited usage; check the Azure portal for
+actual resource tier, quotas and usage. The application cannot verify that the
+configured key belongs to F0. No live Azure calls were made during testing.
+
+Reference: https://learn.microsoft.com/azure/ai-services/speech-service/rest-text-to-speech
