@@ -1,77 +1,87 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
-const Deck = require('../models/Deck'); // Sử dụng Deck thay vì Quiz
-const User = require('../models/User');
+const Deck = require('../models/Deck');
+const FlashcardSet = require('../models/FlashcardSet');
+const QuizAttempt = require('../models/QuizAttempt');
 const auth = require('../middleware/auth');
+const { grade, summarize } = require('../services/dashboardStatistics');
 
-// GET /api/user/dashboard - Lấy thống kê dashboard
-router.get('/dashboard', auth, async (req, res) => {
+router.post('/quiz-attempts', auth, async (req, res) => {
   try {
+    const { deckId, attemptId, answers } = req.body || {};
+    if (!mongoose.isValidObjectId(deckId) || typeof attemptId !== 'string' ||
+        !/^[a-zA-Z0-9-]{16,100}$/.test(attemptId)) {
+      return res.status(400).json({ message: 'Lượt làm không hợp lệ' });
+    }
     const userId = req.user.userId;
+    const existing = await QuizAttempt.findOne({ userId, attemptId });
+    if (existing) {
+      if (String(existing.deckId) !== deckId) return res.status(409).json({ message: 'Lượt làm đã tồn tại' });
+      return res.json({ score: existing.score });
+    }
+    const deck = await Deck.findOne({ _id: deckId, $or: [{ userId }, { isPublic: true }] }).lean();
+    if (!deck) return res.status(404).json({ message: 'Không tìm thấy quiz' });
+    const result = grade(deck.questions, answers);
+    if (!result) return res.status(400).json({ message: 'Danh sách câu trả lời không hợp lệ' });
 
-    // Lấy tất cả quiz (Deck) của user
-    const decks = await Deck.find({ userId });
-    
-    // Tính toán thống kê
-    const totalQuizzes = decks.length;
-    
-    // Tính số quiz đã hoàn thành (giả sử quiz có ít nhất 1 câu hỏi là đã hoàn thành)
-    const completedQuizzes = decks.filter(d => d.questions && d.questions.length > 0).length;
-    
-    // Tính điểm trung bình (giả lập - Deck không có trường score)
-    // Trong production, cần thêm collection riêng để lưu kết quả quiz
-    const averageScore = totalQuizzes > 0 ? Math.floor(75 + Math.random() * 20) : 0; // 75-95%
-    
-    // Tính study streak (giả lập - cần implement logic thực tế)
-    const studyStreak = calculateStudyStreak(userId);
-
-    // Tổng flashcards (giả lập - cần query từ flashcard collection)
-    const FlashcardSet = require('../models/FlashcardSet');
-    const flashcardSets = await FlashcardSet.find({ userId });
-    const totalFlashcards = flashcardSets.reduce((sum, set) => sum + (set.cards?.length || 0), 0);
-
-    // Tổng thời gian học (giả lập)
-    const totalStudyTime = Math.round(totalQuizzes * 0.5); // Giả sử mỗi quiz = 30 phút
-
-    // Recent activity
-    const recentActivity = decks
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-      .slice(0, 5)
-      .map(d => ({
-        type: 'quiz',
-        title: d.title,
-        date: d.createdAt,
-        questionCount: d.questions?.length || 0
-      }));
-
-    // Achievements (giả lập)
-    const achievements = [
-      { id: 1, name: 'Quiz Master', unlocked: totalQuizzes >= 10 },
-      { id: 2, name: 'Streak Warrior', unlocked: studyStreak >= 7 },
-      { id: 3, name: 'Perfect Score', unlocked: averageScore >= 95 }
-    ];
-
-    res.json({
-      totalQuizzes,
-      completedQuizzes,
-      averageScore,
-      totalFlashcards,
-      studyStreak,
-      totalStudyTime,
-      recentActivity,
-      achievements
-    });
+    // Retries return the existing result, never increment the dashboard twice.
+    try {
+      const saved = await QuizAttempt.findOneAndUpdate(
+        { userId, attemptId },
+        { $setOnInsert: { userId, deckId, attemptId, ...result, finishedAt: new Date() } },
+        { upsert: true, new: true, runValidators: true }
+      );
+      if (String(saved.deckId) !== deckId) return res.status(409).json({ message: 'Lượt làm đã tồn tại' });
+      res.json({ score: saved.score });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      const saved = await QuizAttempt.findOne({ userId, attemptId });
+      if (!saved || String(saved.deckId) !== deckId) return res.status(409).json({ message: 'Lượt làm đã tồn tại' });
+      res.json({ score: saved.score });
+    }
   } catch (error) {
-    console.error('Lỗi khi lấy dashboard:', error);
-    res.status(500).json({ message: 'Lỗi server', error: error.message });
+    console.error('Lỗi khi lưu lượt làm quiz:', error.message);
+    res.status(500).json({ message: 'Không thể lưu lượt làm' });
   }
 });
 
-// Helper function để tính study streak
-function calculateStudyStreak(userId) {
-  // TODO: Implement logic thực tế
-  // Cần track ngày user học gần nhất
-  return Math.floor(Math.random() * 10); // Giả lập
+// Aggregate anonymous practice rankings. One best score per user and deck, so
+// repeatedly submitting the same deck does not inflate the ranking.
+async function ranking(userId, since) {
+  const rows = await QuizAttempt.aggregate([
+    { $match: since ? { finishedAt: { $gte: since } } : {} },
+    { $group: { _id: { user: '$userId', deck: '$deckId' }, best: { $max: '$score' } } },
+    { $group: { _id: '$_id.user', score: { $sum: '$best' }, quizzes: { $sum: 1 } } },
+    { $sort: { score: -1, quizzes: -1, _id: 1 } }
+  ]);
+  const mapped = rows.map((row, i) => {
+    const isCurrentUser = String(row._id) === String(userId);
+    return { rank: i + 1, name: isCurrentUser ? 'Bạn' : 'Người học ' + (i + 1), score: row.score, quizzes: row.quizzes, isCurrentUser };
+  });
+  return { rows: mapped.slice(0, 8), currentUser: mapped.find(row => row.isCurrentUser) || null };
 }
-
+router.get('/dashboard', auth, async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const now = new Date();
+    const [totalQuizzes, flashcardSets, attempts, week, month, all] = await Promise.all([
+      Deck.countDocuments({ userId }),
+      FlashcardSet.find({ userId }).select('flashcards').lean(),
+      QuizAttempt.find({ userId }).select('deckId correct total score finishedAt').lean(),
+      ranking(userId, new Date(now.getTime() - 7 * 86400000)),
+      ranking(userId, new Date(now.getTime() - 30 * 86400000)),
+      ranking(userId, null)
+    ]);
+    res.json({
+      totalQuizzes,
+      totalFlashcards: flashcardSets.reduce((sum, set) => sum + (set.flashcards?.length || 0), 0),
+      ...summarize(attempts, now),
+      leaderboard: { week, month, all }
+    });
+  } catch (error) {
+    console.error('Lỗi khi lấy dashboard:', error.message);
+    res.status(500).json({ message: 'Không thể tải thống kê' });
+  }
+});
 module.exports = router;
