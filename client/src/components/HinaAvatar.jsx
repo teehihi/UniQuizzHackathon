@@ -2,9 +2,9 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mouthFromPCM, smoothMouth } from "../utils/mentorAudio.js";
-import { sampleHinaMotion, blinkWeight } from "../utils/hinaMotion.js";
-
-const normalizeBoneName = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+import { blinkWeight } from "../utils/hinaMotion.js";
+import { createHinaRigController } from "../utils/hinaRig.js";
+import { HINA_FACE_TARGETS, newHinaFace, sampleHinaFace, smoothHinaFace, hinaFaceWeights } from "../utils/hinaFace.js";
 
 const modelUrl = import.meta.env.VITE_MENTOR_HINA_URL || "/mentor/hina.glb";
 
@@ -20,21 +20,12 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
     const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 100);
     let lastFrameTime = performance.now();
     const center = new THREE.Vector3();
-    const mouths = [], blinks = [], smiles = [];
-    const rig = new Map();
-    const delta = new THREE.Quaternion(), localDelta = new THREE.Quaternion(), euler = new THREE.Euler();
+    const mouths = [], blinks = [];
+    const faceMorphs = Object.fromEntries(Object.keys(HINA_FACE_TARGETS).map(key => [key, []]));
+    let face = newHinaFace();
+    let rigController;
     let envelope = 0, speechEnergy = 0, thinking = 0, samples = new Float32Array(512), elapsed = 0, modelReadyAt = 0;
     let nextBlink = 1.4 + Math.random() * 2.1;
-    // Convert a character-space rotation into each bone's own bind orientation.
-    // This avoids axis/sign errors on Blender-exported armature bones.
-    const rotate = (name, angles) => {
-      const entry = rig.get(normalizeBoneName(name));
-      if (!entry) return;
-      euler.set(...angles.map(THREE.MathUtils.degToRad), "XYZ");
-      delta.setFromEuler(euler);
-      localDelta.copy(entry.inverseWorld).multiply(delta).multiply(entry.world);
-      entry.bone.quaternion.copy(entry.rest).multiply(localDelta).normalize();
-    };
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const disposeModel = (root) => {
       const disposed = new Set();
@@ -84,31 +75,28 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
           disposeModel(model);
           onError(); return;
         }
-        // Frame the upper body without altering the character's authored scale.
-        const target = new THREE.Vector3(center.x, box.min.y + size.y * .78, center.z);
-        camera.position.set(target.x, target.y + size.y * .03, target.z + size.y * .95);
+        // Frame from head to waist so relaxed hands and greeting remain visible.
+        const target = new THREE.Vector3(center.x, box.min.y + size.y * .72, center.z);
+        camera.position.set(target.x, target.y + size.y * .03, target.z + size.y * 1.13);
         camera.lookAt(target);
         camera.near = Math.max(size.y / 200, .001);
         camera.far = size.y * 20;
         camera.updateProjectionMatrix();
         model.updateMatrixWorld(true);
         model.traverse((obj) => {
-          if (obj.isBone) {
-            const world = obj.getWorldQuaternion(new THREE.Quaternion());
-            rig.set(normalizeBoneName(obj.name), {
-              bone: obj, rest: obj.quaternion.clone(), world, inverseWorld: world.clone().invert(),
-            });
-          }
           if (!obj.morphTargetDictionary || !obj.morphTargetInfluences) return;
           const entries = Object.entries(obj.morphTargetDictionary);
           const mouth = entries.find(([name]) => /^(jawopen|mouthopen|mouth_open|viseme_aa|a|aa|vrc\.v_aa|Fcl_MTH_A)$/i.test(name));
           if (mouth) mouths.push([obj.morphTargetInfluences, mouth[1]]);
           for (const [name, index] of entries) {
             if (/^(blink|eyeblink(left|right)|blink_[lr]|blink(left|right)|Fcl_EYE_Close)$/i.test(name)) blinks.push([obj.morphTargetInfluences, index]);
-            if (/^Fcl_MTH_Fun$/i.test(name)) smiles.push([obj.morphTargetInfluences, index]);
+            for (const [key, targetName] of Object.entries(HINA_FACE_TARGETS)) {
+              if (name.toLowerCase() === targetName.toLowerCase()) faceMorphs[key].push([obj.morphTargetInfluences, index]);
+            }
           }
         });
         scene.add(model);
+        rigController = createHinaRigController(model);
         modelReadyAt = elapsed;
         const idle = gltf.animations.find((clip) => /idle|breath/i.test(clip.name));
         if (idle && !reducedMotion) {
@@ -140,23 +128,15 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
           // produces gentle emphasis rather than a head-bob on every syllable.
           speechEnergy += (Math.min(1, envelope * 1.8) - speechEnergy) * (1 - Math.exp(-dt * 2.3));
           thinking += ((processingRef?.current ? 1 : 0) - thinking) * (1 - Math.exp(-dt * 2.5));
-          const pose = sampleHinaMotion(t, speechEnergy, reducedMotion, thinking);
-          if (!mixer) {
-            rotate("Spine", pose.spine);
-            rotate("Chest", pose.chest);
-            rotate("Neck", pose.neck);
-            rotate("Head", pose.head);
-            rotate("Left shoulder", [0, 0, pose.shoulder]);
-            rotate("Right shoulder", [0, 0, -pose.shoulder]);
-            // A brief ear perk and friendly head bow at greeting use the real rig.
-            rotate("J_Opt_L_CatEar1_01", [0, 0, -pose.ear]);
-            rotate("J_Opt_R_CatEar1_01", [0, 0, pose.ear]);
-          }
+          const pose = rigController.apply(t, speechEnergy, thinking, reducedMotion, !mixer);
           if (t >= nextBlink + .23) nextBlink = t + 2.4 + Math.random() * 3.1;
           const blink = reducedMotion ? 0 : blinkWeight(t, nextBlink);
           for (const [influences, index] of blinks) influences[index] = blink;
-          // Tiny resting smile recedes while the real A mouth shape is speaking.
-          for (const [influences, index] of smiles) influences[index] = pose.smile * (1 - envelope);
+          face = smoothHinaFace(face, sampleHinaFace(t, speechEnergy, thinking, reducedMotion, pose.idea), dt);
+          const weights = hinaFaceWeights(face, envelope, blink);
+          for (const [key, targets] of Object.entries(faceMorphs)) {
+            for (const [influences, index] of targets) influences[index] = weights[key];
+          }
         }
         renderer.render(scene, camera);
       };
