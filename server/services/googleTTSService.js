@@ -41,7 +41,7 @@ function textToSSML(text) {
     if (!sentence) continue;
     
     // Thêm emphasis cho từ quan trọng (chữ in hoa, từ đặc biệt)
-    let processedSentence = sentence;
+    let processedSentence = sentence.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
     
     // Nhấn mạnh từ viết hoa
     processedSentence = processedSentence.replace(/\b([A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ]{2,})\b/g, 
@@ -86,9 +86,12 @@ async function synthesizeSpeech(text, options = {}) {
 
   // Chọn giọng tự động nếu không chỉ định
   const selectedVoice = voiceName || getRecommendedVoice(language, gender);
+  const isChirp = selectedVoice.includes('-Chirp3-HD-');
 
   // Sử dụng SSML để giọng đọc tự nhiên và truyền cảm hơn
-  const input = useSSML ? { ssml: textToSSML(text) } : { text };
+  // Chirp HD supports expressive plain text and pacing. Avoid unsupported
+  // effects profiles and top-level pitch for this voice family.
+  const input = useSSML && !isChirp ? { ssml: textToSSML(text) } : { text };
 
   const request = {
     input,
@@ -100,12 +103,12 @@ async function synthesizeSpeech(text, options = {}) {
     audioConfig: {
       audioEncoding: 'MP3',
       speakingRate: rate,
-      pitch: pitch,
-      volumeGainDb: volume,
-      // Thêm effects để giọng tự nhiên hơn
-      effectsProfileId: ['headphone-class-device'],
-      // Thêm sample rate cao hơn cho chất lượng tốt hơn
-      sampleRateHertz: 24000,
+      ...(isChirp ? {} : {
+        pitch,
+        volumeGainDb: volume,
+        effectsProfileId: ['headphone-class-device'],
+        sampleRateHertz: 24000,
+      }),
     },
   };
 
@@ -142,6 +145,10 @@ async function listVoices(languageCode = 'vi-VN') {
  * Gợi ý giọng đọc tốt nhất (Ưu tiên giọng truyền cảm)
  */
 function getRecommendedVoice(language, gender) {
+  const configured = process.env.GOOGLE_TTS_VOICE?.trim();
+  if (language === 'vi-VN' && gender === 'FEMALE' && /^vi-VN-(Neural2|Wavenet|Standard|Chirp3-HD)-[A-Za-z0-9]+$/.test(configured || '')) {
+    return configured;
+  }
   const recommendations = {
     'vi-VN': {
       // Ưu tiên Neural2 > Wavenet > Standard
