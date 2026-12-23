@@ -1,27 +1,10 @@
 import { motion } from 'framer-motion';
 import { useState } from 'react';
 
-export default function Leaderboard({ currentUser = null }) {
+export default function Leaderboard({ data = {} }) {
   const [timeRange, setTimeRange] = useState('week'); // week, month, all
 
-  // Mock leaderboard data
-  const leaderboardData = [
-    { rank: 1, name: 'Nguyễn Văn A', score: 2850, quizzes: 45, avatar: '🥇', trend: 'up' },
-    { rank: 2, name: 'Trần Thị B', score: 2720, quizzes: 42, avatar: '🥈', trend: 'up' },
-    { rank: 3, name: 'Lê Văn C', score: 2680, quizzes: 40, avatar: '🥉', trend: 'down' },
-    { rank: 4, name: 'Phạm Thị D', score: 2550, quizzes: 38, avatar: '👤', trend: 'same' },
-    { rank: 5, name: 'Hoàng Văn E', score: 2480, quizzes: 36, avatar: '👤', trend: 'up' },
-    { rank: 6, name: 'Bạn', score: 2350, quizzes: 35, avatar: '👤', trend: 'up', isCurrentUser: true },
-    { rank: 7, name: 'Võ Thị F', score: 2280, quizzes: 33, avatar: '👤', trend: 'down' },
-    { rank: 8, name: 'Đặng Văn G', score: 2150, quizzes: 31, avatar: '👤', trend: 'same' },
-  ];
-
-  const getTrendIcon = (trend) => {
-    if (trend === 'up') return <span className="text-green-500">↑</span>;
-    if (trend === 'down') return <span className="text-red-500">↓</span>;
-    return <span className="text-gray-400">-</span>;
-  };
-
+  const { rows: leaderboardData = [], currentUser = null } = data[timeRange] || {};
   const getRankColor = (rank) => {
     if (rank === 1) return 'text-yellow-500';
     if (rank === 2) return 'text-gray-400';
@@ -54,6 +37,8 @@ export default function Leaderboard({ currentUser = null }) {
         </div>
       </div>
 
+      <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Tổng điểm luyện tập tốt nhất của từng quiz; người học khác được ẩn danh.</p>
+      {!leaderboardData.length && <p className="text-center text-gray-500 py-8">Chưa có lượt làm quiz.</p>}
       {/* Leaderboard List */}
       <div className="space-y-2">
         {leaderboardData.map((user, index) => (
@@ -70,7 +55,7 @@ export default function Leaderboard({ currentUser = null }) {
           >
             {/* Rank */}
             <div className={`text-2xl font-bold ${getRankColor(user.rank)} w-8 text-center`}>
-              {user.rank <= 3 ? user.avatar : user.rank}
+              {user.rank}
             </div>
 
             {/* Avatar */}
@@ -89,7 +74,7 @@ export default function Leaderboard({ currentUser = null }) {
                 )}
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400">
-                {user.quizzes} quiz hoàn thành
+                {user.quizzes} quiz khác nhau
               </p>
             </div>
 
@@ -99,7 +84,7 @@ export default function Leaderboard({ currentUser = null }) {
                 <span className="text-lg font-bold text-gray-800 dark:text-gray-100">
                   {user.score.toLocaleString()}
                 </span>
-                {getTrendIcon(user.trend)}
+                
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400">điểm</p>
             </div>
@@ -114,26 +99,16 @@ export default function Leaderboard({ currentUser = null }) {
         transition={{ delay: 0.5 }}
         className="mt-6 p-4 bg-gradient-to-r from-red-50 to-orange-50 dark:from-red-900/20 dark:to-orange-900/20 rounded-lg border border-red-200 dark:border-red-800"
       >
-        <div className="grid grid-cols-3 gap-4 text-center">
-          <div>
-            <div className="text-2xl font-bold text-red-600 dark:text-red-400">#6</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">Hạng của bạn</div>
-          </div>
-          <div>
-            <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">↑ 2</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">Tăng tuần này</div>
-          </div>
-          <div>
-            <div className="text-2xl font-bold text-yellow-600 dark:text-yellow-400">500</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">Điểm cần Top 5</div>
-          </div>
+        <div className="text-center">
+          <div className="text-2xl font-bold text-red-600 dark:text-red-400">{currentUser ? '#' + currentUser.rank : '—'}</div>
+          <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">Hạng của bạn</div>
         </div>
       </motion.div>
 
       {/* Motivational Message */}
       <div className="mt-4 text-center">
         <p className="text-sm text-gray-600 dark:text-gray-400">
-          💪 Tiếp tục phấn đấu để vào Top 5!
+          Hoàn thành quiz để cập nhật bảng xếp hạng.
         </p>
       </div>
     </div>

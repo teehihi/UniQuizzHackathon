@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { API_ENDPOINTS } from "../config/api.js";
+import API_BASE_URL, { API_ENDPOINTS } from "../config/api.js";
 import { getAuthToken } from "../utils/auth.js";
 import Confetti from "../components/Confetti";
 import LoadingSkeleton from "../components/LoadingSkeleton";
@@ -29,6 +29,33 @@ export default function QuizPlayer() {
   const [showConfetti, setShowConfetti] = useState(false);
   const [timerActive, setTimerActive] = useState(true);
   const [timePerQuestion] = useState(30); // 30 seconds per question
+  const [saveStatus, setSaveStatus] = useState("idle");
+  const answersRef = useRef([]);
+  const attemptRef = useRef(null);
+  const savePayloadRef = useRef(null);
+  const transitionRef = useRef(false);
+  const saveInFlightRef = useRef(false);
+
+  const saveAttempt = async () => {
+    const token = getAuthToken();
+    if (!token) { setSaveStatus("guest"); return; }
+    if (saveInFlightRef.current || !savePayloadRef.current) return;
+    saveInFlightRef.current = true;
+    setSaveStatus("saving");
+    try {
+      const response = await fetch(API_BASE_URL + "/api/user/quiz-attempts", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify(savePayloadRef.current)
+      });
+      if (!response.ok) throw new Error("Save failed");
+      setSaveStatus("saved");
+    } catch {
+      setSaveStatus("failed");
+    } finally {
+      saveInFlightRef.current = false;
+    }
+  };
 
   useEffect(() => {
     const fetchQuiz = async () => {
@@ -85,6 +112,21 @@ export default function QuizPlayer() {
 
         const data = await res.json();
         console.log('[QuizPlayer] Quiz loaded successfully:', data.title);
+        if (!Array.isArray(data.questions) || !data.questions.length) {
+          throw new Error("Quiz chưa có câu hỏi");
+        }
+        answersRef.current = Array(data.questions.length).fill(null);
+        attemptRef.current = globalThis.crypto?.randomUUID?.() ||
+          Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
+        savePayloadRef.current = null;
+        transitionRef.current = false;
+        setCurrentQuestionIndex(0);
+        setSelectedAnswer(null);
+        setIsAnswered(false);
+        setScore(0);
+        setShowResults(false);
+        setTimerActive(true);
+        setSaveStatus("idle");
         setQuiz(data);
       } catch (err) {
         console.error("[QuizPlayer] Error loading quiz:", err);
@@ -120,12 +162,13 @@ export default function QuizPlayer() {
   };
 
   const handleCheckAnswer = () => {
-    if (!selectedAnswer) return; 
+    if (!selectedAnswer || isAnswered || answersRef.current[currentQuestionIndex] !== null) return;
+    answersRef.current[currentQuestionIndex] = selectedAnswer; 
     setIsAnswered(true);
     setTimerActive(false); // Stop timer
 
     if (selectedAnswer === currentQuestion.answer) {
-      setScore(score + 1);
+      setScore(prev => prev + 1);
       correctSound.play();
       setShowConfetti(true); // Trigger confetti!
       setTimeout(() => setShowConfetti(false), 3000);
@@ -135,13 +178,17 @@ export default function QuizPlayer() {
   };
 
   const handleTimeUp = () => {
-    if (!isAnswered) {
+    if (!isAnswered && answersRef.current[currentQuestionIndex] === null) {
+      setSelectedAnswer(null);
+      setTimerActive(false);
       setIsAnswered(true);
       wrongSound.play();
     }
   };
 
   const handleNextQuestion = () => {
+    if (!isAnswered || transitionRef.current) return;
+    transitionRef.current = true;
     if (currentQuestionIndex < quiz.questions.length - 1) {
       // Reset states immediately for smooth transition
       setSelectedAnswer(null);
@@ -152,11 +199,14 @@ export default function QuizPlayer() {
       setTimeout(() => {
         setCurrentQuestionIndex(currentQuestionIndex + 1);
         setQuestionKey(prevKey => prevKey + 1);
+        transitionRef.current = false;
       }, 0);
     } else {
       setShowResults(true);
-      // Play win sound if score is good
-      const percentage = ((score + (selectedAnswer === currentQuestion.answer ? 1 : 0)) / quiz.questions.length) * 100;
+      savePayloadRef.current = { deckId: quiz._id || quizId, attemptId: attemptRef.current, answers: [...answersRef.current] };
+      void saveAttempt();
+      // Score already includes the final checked answer.
+      const percentage = (score / quiz.questions.length) * 100;
       if (percentage >= 70) {
         winSound.play();
         setShowConfetti(true);
@@ -306,9 +356,20 @@ export default function QuizPlayer() {
               </div>
             </motion.div>
 
+            <div className="mb-4 text-sm text-gray-600 dark:text-gray-300" role="status">
+              {saveStatus === "saving" && "Đang lưu kết quả…"}
+              {saveStatus === "saved" && "Đã cập nhật kết quả vào Dashboard."}
+              {saveStatus === "guest" && "Bạn chưa đăng nhập. Kết quả không được lưu vào Dashboard."}
+              {saveStatus === "failed" && <>
+                Chưa lưu được kết quả.{" "}
+                <button onClick={saveAttempt} className="font-semibold text-red-600 underline">Thử lưu lại</button>
+              </>}
+            </div>
+
             {/* Action Buttons */}
             <div className="space-y-3">
               <motion.button
+                disabled={saveStatus === "saving"}
                 onClick={() => window.location.reload()}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
@@ -317,6 +378,7 @@ export default function QuizPlayer() {
                 Làm lại Quiz
               </motion.button>
               <motion.button
+                disabled={saveStatus === "saving"}
                 onClick={() => {
                   // Stop any background music if playing
                   if (window.soundManager) {
