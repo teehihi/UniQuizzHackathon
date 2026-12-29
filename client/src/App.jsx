@@ -3,6 +3,7 @@ import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import ThemeToggle from "./components/ThemeToggle";
+import FallingBlossoms from "./components/FallingBlossoms";
 import ScrollToTop from "./components/ScrollToTop";
 import Analytics from "./components/Analytics";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -36,9 +37,10 @@ import JoinRoom from './pages/JoinRoom';
 import MultiplayerRoom from './pages/MultiplayerRoom';
 // Opt in only the ordinary pages. Multiplayer screens stay entirely outside
 // this visual scope (including the create-room form).
-function StudySurface({ children, legacy = false }) {
+function StudySurface({ children, legacy = false, blossoms = false }) {
   return (
     <div className={legacy ? "uq-study-screen uq-study-legacy" : "uq-study-screen"}>
+      {blossoms && <FallingBlossoms ambient />}
       {children}
     </div>
   );
@@ -79,30 +81,30 @@ export default function App() {
             theme="colored"
           />
           <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/register" element={<StudySurface><Register /></StudySurface>} />
-        <Route path="/login" element={<StudySurface><Login /></StudySurface>} />
-        <Route path="/forgot-password" element={<StudySurface><ForgotPassword /></StudySurface>} />
-        <Route path="/verify-email" element={<StudySurface><VerifyEmail /></StudySurface>} />
-        <Route path="/dashboard" element={<StudySurface><Dashboard /></StudySurface>} />
+        <Route path="/" element={<><FallingBlossoms ambient /><Home /></>} />
+        <Route path="/register" element={<StudySurface blossoms><Register /></StudySurface>} />
+        <Route path="/login" element={<StudySurface blossoms><Login /></StudySurface>} />
+        <Route path="/forgot-password" element={<StudySurface blossoms><ForgotPassword /></StudySurface>} />
+        <Route path="/verify-email" element={<StudySurface blossoms><VerifyEmail /></StudySurface>} />
+        <Route path="/dashboard" element={<StudySurface blossoms><Dashboard /></StudySurface>} />
 
-        <Route path="/myquizzes" element={<StudySurface><MyQuizzes /></StudySurface>} />
+        <Route path="/myquizzes" element={<StudySurface blossoms><MyQuizzes /></StudySurface>} />
 
-        <Route path="/create" element={<StudySurface><CreateQuiz /></StudySurface>} />
+        <Route path="/create" element={<StudySurface blossoms><CreateQuiz /></StudySurface>} />
         <Route path="/edit-quiz/:id" element={<StudySurface><EditQuiz /></StudySurface>} />
 
         <Route path="/quiz/:quizId" element={<StudySurface><QuizPlayer /></StudySurface>} />
         <Route path="/mentor" element={<StudySurface><MentorPage /></StudySurface>} />
-        <Route path="/terms" element={<StudySurface><TermsOfService /></StudySurface>} />
-        <Route path="/privacy" element={<StudySurface><PrivacyPolicy /></StudySurface>} />
+        <Route path="/terms" element={<StudySurface blossoms><TermsOfService /></StudySurface>} />
+        <Route path="/privacy" element={<StudySurface blossoms><PrivacyPolicy /></StudySurface>} />
 
         {/* ⚠️ Routes mới cho Học Từ Vựng */}
-        <Route path="/flashcard-hub" element={<StudySurface legacy><FlashcardHubPage /></StudySurface>} />
+        <Route path="/flashcard-hub" element={<StudySurface blossoms><FlashcardHubPage /></StudySurface>} />
         <Route path="/create-flashcard" element={<StudySurface legacy><CreateFlashcardPage /></StudySurface>} />
-        <Route path="/my-flashcards" element={<StudySurface><MyFlashcards /></StudySurface>} />
+        <Route path="/my-flashcards" element={<StudySurface blossoms><MyFlashcards /></StudySurface>} />
 
         {/* RAG Documents */}
-        <Route path="/rag-documents" element={<StudySurface><RAGDocumentsPage /></StudySurface>} />
+        <Route path="/rag-documents" element={<StudySurface blossoms><RAGDocumentsPage /></StudySurface>} />
         <Route path="/vocabulary" element={<StudySurface legacy><VocabularyPage /></StudySurface>} />
         <Route 
           path="/topic-details/:topicId" 
@@ -113,7 +115,7 @@ export default function App() {
         <Route path="/flashcard/:topicId" element={<StudySurface><FlashcardPage /></StudySurface>} />
 
         {/* Route tìm kiếm */}
-        <Route path="/search" element={<StudySurface><SearchPage /></StudySurface>} />
+        <Route path="/search" element={<StudySurface blossoms><SearchPage /></StudySurface>} />
 
         {/* Route xem quiz công khai */}
         <Route path="/decks/public/:id" element={<StudySurface><QuizPlayer /></StudySurface>} />

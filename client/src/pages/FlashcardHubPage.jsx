@@ -1,54 +1,40 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
-import Header from "../components/Header.jsx"; 
-import Footer from "../components/Footer.jsx"; 
-import FallingBlossoms from '../components/FallingBlossoms.jsx';
+import { Link } from "react-router-dom";
+import Header from "../components/Header.jsx";
+import Footer from "../components/Footer.jsx";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faArrowRight, faFile, faLayerGroup, faBookOpen } from "@fortawesome/free-solid-svg-icons";
+import "./FlashcardHubPage.css";
 
 export default function FlashcardHubPage() {
-    return (
-        <div className="min-h-screen bg-[#fff7f0] relative flex flex-col">
-            <FallingBlossoms />
-            <Header />
-            <div className="h-20 sm:h-24"></div> {/* Placeholder */}
-            
-            <main className="grow max-w-4xl mx-auto px-4 pt-8 relative z-10 w-full text-center"> 
-                <h1 className="text-4xl font-extrabold mb-10 text-red-700">Bạn Muốn Học Gì Hôm Nay?</h1>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-20">
-                    
-                    {/* NÚT 1: HỆ THỐNG KIẾN THỨC (Dẫn đến Trang Upload File) */}
-                    <Link to="/create-flashcard" className="block">
-                        <div className="p-8 bg-red-50 hover:bg-red-100 rounded-xl shadow-lg border-b-4 border-red-600 transition duration-300 transform hover:scale-[1.02]">
-                            <h2 className="text-2xl font-bold text-red-700 mb-2">
-                                Hệ Thống Kiến Thức
-                            </h2>
-                            <p className="text-gray-600 mb-4">
-                                Tải file tài liệu (.docx) lên để AI tự động tạo bộ Flashcards Front/Back chi tiết.
-                            </p>
-                            <button className="px-6 py-2 bg-red-600 text-white font-semibold rounded-lg shadow-md">
-                                Tải File & Tạo Flashcard →
-                            </button>
-                        </div>
-                    </Link>
-
-                    {/* NÚT 2: HỌC TỪ VỰNG (Dẫn đến Trang Topic Generator/List) */}
-                    <Link to="/vocabulary" className="block">
-                        <div className="p-8 bg-green-50 hover:bg-green-100 rounded-xl shadow-lg border-b-4 border-green-600 transition duration-300 transform hover:scale-[1.02]">
-                            <h2 className="text-2xl font-bold text-green-700 mb-2">
-                                Học Từ Vựng
-                            </h2>
-                            <p className="text-gray-600 mb-4">
-                                Duyệt các Topic Sets có sẵn hoặc tạo danh sách Từ vựng/Định nghĩa nhanh bằng AI.
-                            </p>
-                            <button className="px-6 py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md">
-                                Tạo Flashcard theo từ khoá →
-                            </button>
-                        </div>
-                    </Link>
-
-                </div>
-            </main>
-            <Footer />
+  return (
+    <div className="min-h-screen uq-flash-hub flex flex-col">
+      <Header />
+      <main className="flash-hub-shell grow">
+        <section className="flash-hub-hero" aria-labelledby="flash-title">
+          <div><span className="flash-hub-kicker"><i/> UNIQUIZZ · FLASHCARD STUDIO</span><h1 id="flash-title">Học nhanh, <em>nhớ thật lâu.</em></h1><p>Biến kiến thức và từ vựng thành những chiếc thẻ nhỏ. Chọn cách học phù hợp với bạn hôm nay.</p></div>
+          <div className="flash-hub-art" aria-hidden="true"><span className="flash-hero-orbit"/><div className="flash-hero-ticket"><span>FLASHCARD</span><b>Học mỗi ngày</b><small>Front ↔ Back</small></div><img src="/landing/mascot.svg" alt=""/><i>✦</i></div>
+        </section>
+        <div className="flash-hub-heading"><div><span>CHỌN CÁCH HỌC</span><h2>Bạn muốn học gì hôm nay?</h2></div><Link to="/my-flashcards" className="flash-library-link"><FontAwesomeIcon icon={faLayerGroup}/> Flashcard của tôi <FontAwesomeIcon icon={faArrowRight}/></Link></div>
+        <div className="flash-hub-grid">
+          <Link to="/create-flashcard" className="flash-path flash-knowledge">
+            <div className="flash-path-art">
+              <span className="flash-path-label"><FontAwesomeIcon icon={faFile}/> TỪ TÀI LIỆU</span>
+              <div className="flash-doc"><span>DOCX</span><i/><i/><i/></div><span className="flash-art-arrow">→</span>
+              <div className="flash-sample-card"><span>FRONT / BACK</span><img src="/landing/flashcard.svg" alt=""/></div><span className="flash-path-spark">✦</span>
+            </div>
+            <div className="flash-path-body"><h3>Hệ thống kiến thức</h3><p>Tải tài liệu DOCX để AI tự động tạo bộ flashcard với các cặp câu hỏi – đáp án chi tiết.</p><div className="flash-path-cta">Tải file & tạo flashcard <FontAwesomeIcon icon={faArrowRight}/></div></div>
+          </Link>
+          <Link to="/vocabulary" className="flash-path flash-vocab">
+            <div className="flash-path-art">
+              <span className="flash-path-label"><FontAwesomeIcon icon={faBookOpen}/> TỪ KHÓA & CHỦ ĐỀ</span>
+              <div className="flash-word-card back"><span>NGHĨA</span><b>Tò mò</b><small>Muốn tìm hiểu thêm</small></div><div className="flash-word-card front"><span>TỪ VỰNG</span><b>Curious</b><small>↻ Lật thẻ để ôn</small></div><span className="flash-path-spark">✧</span>
+            </div>
+            <div className="flash-path-body"><h3>Học từ vựng</h3><p>Duyệt các bộ chủ đề có sẵn hoặc tạo danh sách từ vựng và định nghĩa nhanh bằng AI.</p><div className="flash-path-cta">Tạo flashcard theo từ khóa <FontAwesomeIcon icon={faArrowRight}/></div></div>
+          </Link>
         </div>
-    );
+        <div className="flash-hub-tip"><span>✦</span><p><strong>Học bằng cách tự nhớ trước khi lật thẻ.</strong> Thử trả lời trong đầu rồi kiểm tra mặt sau để ghi nhớ chủ động hơn.</p></div>
+      </main>
+      <Footer />
+    </div>
+  );
 }
