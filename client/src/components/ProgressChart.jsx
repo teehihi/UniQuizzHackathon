@@ -1,121 +1,46 @@
-import { motion } from 'framer-motion';
-import { useState } from 'react';
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faChartColumn, faArrowRight } from "@fortawesome/free-solid-svg-icons";
 
 export default function ProgressChart({ data = [] }) {
-  const [hoveredBar, setHoveredBar] = useState(null);
-
-  const chartData = data;
-
-  const maxScore = 100;
+  const [selected, setSelected] = useState(null);
+  const total = data.reduce((sum, item) => sum + item.quizzes, 0);
+  const scores = data.filter(item => item.score != null);
+  const average = total ? Math.round(data.reduce((sum, item) => sum + (item.score || 0) * item.quizzes, 0) / total) : null;
+  const best = scores.length ? Math.max(...scores.map(item => item.score)) : null;
+  const detail = selected == null ? null : data[selected];
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100">
-          Điểm Số 7 Ngày Qua
-        </h2>
-        <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-3 bg-linear-to-t from-red-600 to-orange-400 rounded"></div>
-            <span>Điểm</span>
-          </div>
-        </div>
+    <section className="dash-panel dash-progress">
+      <div className="dash-panel-heading">
+        <div><div className="dash-section-kicker">HOẠT ĐỘNG</div><h2>Điểm số 7 ngày qua</h2></div>
+        <span className="dash-chart-legend"><i /> Điểm trung bình</span>
       </div>
-
-      {/* Chart */}
-      <div className="relative h-64">
-        {/* Grid lines */}
-        <div className="absolute inset-0 flex flex-col justify-between">
-          {[100, 75, 50, 25, 0].map((value) => (
-            <div key={value} className="flex items-center">
-              <span className="text-xs text-gray-400 dark:text-gray-600 w-8">{value}</span>
-              <div className="flex-1 border-t border-gray-200 dark:border-gray-700 border-dashed ml-2"></div>
+      {total ? (
+        <>
+          <div className="dash-chart" aria-label="Biểu đồ điểm trung bình theo ngày">
+            <div className="dash-chart-axis" aria-hidden="true">{[100,75,50,25,0].map(n => <span key={n}>{n}</span>)}</div>
+            <div className="dash-chart-plot">
+              <div className="dash-chart-lines" aria-hidden="true">{[100,75,50,25,0].map(n => <i key={n}/>)}</div>
+              {data.map((item,index) => <button key={item.date || index} type="button" className="dash-chart-day" aria-label={`${item.day}: ${item.score == null ? "Chưa có điểm" : item.score + "%"}, ${item.quizzes} lượt làm`} aria-pressed={selected===index} onMouseEnter={()=>setSelected(index)} onFocus={()=>setSelected(index)} onClick={()=>setSelected(index)}>
+                <span className="dash-chart-track"><span className={`dash-chart-bar ${item.score == null ? "dash-chart-missing" : ""}`} style={{height:item.score == null ? "0" : `max(4px, ${Math.min(100,Math.max(0,item.score))}%)`}}>{item.score != null && <b>{item.score}%</b>}</span></span><span className="dash-chart-label">{item.day}</span>
+              </button>)}
             </div>
-          ))}
+          </div>
+          <div className="dash-chart-detail" aria-live="polite">{detail ? <><b>{detail.day}</b> · {detail.score == null ? "Chưa có điểm" : `${detail.score}% điểm trung bình`} · {detail.quizzes} lượt làm</> : "Chọn một ngày để xem chi tiết."}</div>
+        </>
+      ) : (
+        <div className="dash-chart-empty">
+          <span className="dash-empty-art"><FontAwesomeIcon icon={faChartColumn} /><i>✦</i></span>
+          <div><h3>Chưa có điểm trong 7 ngày qua</h3><p>Hoàn thành quiz đầu tiên để thấy tiến độ của mình tại đây.</p><Link to="/myquizzes" className="dash-text-link">Luyện quiz ngay <FontAwesomeIcon icon={faArrowRight} /></Link></div>
         </div>
-
-        {/* Bars */}
-        <div className="absolute inset-0 flex items-end justify-around pl-10 pb-8">
-          {chartData.map((item, index) => {
-            const height = item.score == null ? 0 : (item.score / maxScore) * 100;
-            const isHovered = hoveredBar === index;
-
-            return (
-              <div
-                key={index}
-                className="flex flex-col items-center justify-end h-full flex-1 mx-1"
-                onMouseEnter={() => setHoveredBar(index)}
-                onMouseLeave={() => setHoveredBar(null)}
-              >
-                {/* Tooltip */}
-                {isHovered && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="absolute -top-16 bg-gray-900 dark:bg-gray-700 text-white px-3 py-2 rounded-lg shadow-xl text-xs whitespace-nowrap z-10"
-                  >
-                    <div className="font-semibold">{item.day}</div>
-                    <div>Điểm: {item.score == null ? "Chưa có" : `${item.score}%`}</div>
-                    <div>Quiz: {item.quizzes}</div>
-                    <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 translate-y-full">
-                      <div className="border-4 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
-                    </div>
-                  </motion.div>
-                )}
-
-                {/* Bar */}
-                <motion.div
-                  className="w-full bg-linear-to-t from-red-600 to-orange-400 rounded-t-lg cursor-pointer transition-all duration-300 hover:from-red-500 hover:to-orange-300"
-                  initial={{ height: 0 }}
-                  animate={{ height: `${height}%` }}
-                  transition={{ duration: 0.8, delay: index * 0.1, ease: "easeOut" }}
-                  whileHover={{ scale: 1.05 }}
-                  style={{ minHeight: item.score == null ? 0 : "4px" }}
-                >
-                  {/* Score label on top of bar */}
-                  {isHovered && (
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      className="absolute -top-6 left-1/2 transform -translate-x-1/2 text-xs font-bold text-gray-800 dark:text-gray-100"
-                    >
-                      {item.score == null ? "—" : `${item.score}%`}
-                    </motion.div>
-                  )}
-                </motion.div>
-
-                {/* Day label */}
-                <div className="mt-2 text-xs font-medium text-gray-600 dark:text-gray-400">
-                  {item.day}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      )}
+      <div className="dash-chart-summary">
+        <div><b>{average == null ? "—" : average + "%"}</b><span>Trung bình</span></div>
+        <div><b>{best == null ? "—" : best + "%"}</b><span>TB ngày cao nhất</span></div>
+        <div><b>{total}</b><span>Lượt làm</span></div>
       </div>
-
-      {!chartData.some(item => item.quizzes) && <p className="text-sm text-center text-gray-500 dark:text-gray-400 mt-4">Chưa có lượt làm quiz trong 7 ngày qua.</p>}
-      {/* Stats Summary */}
-      <div className="grid grid-cols-3 gap-4 mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
-        <div className="text-center">
-          <div className="text-2xl font-bold text-gray-800 dark:text-gray-100">
-            {chartData.some(item => item.quizzes) ? `${Math.round(chartData.reduce((sum, item) => sum + (item.score || 0) * item.quizzes, 0) / chartData.reduce((sum, item) => sum + item.quizzes, 0))}%` : "—"}
-          </div>
-          <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">Trung bình</div>
-        </div>
-        <div className="text-center">
-          <div className="text-2xl font-bold text-green-600 dark:text-green-400">
-            {chartData.some(item => item.score != null) ? `${Math.max(...chartData.filter(item => item.score != null).map(item => item.score))}%` : "—"}
-          </div>
-          <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">TB ngày cao nhất</div>
-        </div>
-        <div className="text-center">
-          <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-            {chartData.reduce((sum, item) => sum + item.quizzes, 0)}
-          </div>
-          <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">Lượt làm</div>
-        </div>
-      </div>
-    </div>
+    </section>
   );
 }
