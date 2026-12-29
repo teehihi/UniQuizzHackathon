@@ -1,4 +1,4 @@
-import Live2DWidget from "../components/Live2DWidget";
+import DeferredLive2D from "../components/DeferredLive2D";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import LectureHistory from "../components/LectureHistory";
@@ -789,7 +789,7 @@ export default function MentorPage() {
                 <div className="mentor-stage-title"><span className="mentor-live-dot" /> {isLoading || isProcessingChat ? "Đang suy nghĩ" : reading ? "Đang giảng bài" : "Sẵn sàng học cùng bạn"}</div>
                 <div className="mentor-character-name"><small>TRỢ GIẢNG CÁ NHÂN</small><strong>{avatarMode === "miku" ? "Miku" : "Hina"}</strong><span>AI MENTOR</span></div>
                 {avatarMode !== "miku" && <Suspense fallback={null}><HinaAvatar analyserRef={analyserRef} processingRef={processingRef} onReady={onAvatarReady} onError={onAvatarError} /></Suspense>}
-                {avatarMode === "miku" && <div className="mentor-live2d"><Live2DWidget ref={live2dRef} /></div>}
+                {avatarMode === "miku" && <div className="mentor-live2d"><DeferredLive2D ref={live2dRef} /></div>}
                 {avatarMode === "loading" && <p className="avatar-loading">Đang tải nhân vật 3D…</p>}
                 <div className="mentor-stage-caption">
                   <span>{activeSection ? "PHẦN " + (currentSectionIndex + 1) + " / " + sectionCount : "BUỔI HỌC MỚI"}</span>

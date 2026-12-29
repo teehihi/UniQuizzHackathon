@@ -80,3 +80,29 @@
 .ambient-blossoms-container .blossom:nth-child(8){left:96%;animation-delay:-1s}
 @media(max-width:600px){.ambient-blossoms-container{opacity:.46;mask-image:linear-gradient(90deg,#000 0%,transparent 9%,transparent 91%,#000 100%)}.ambient-blossoms-container .blossom{width:13px;height:13px}}
 @media(prefers-reduced-motion:reduce){.ambient-blossoms-container{display:none}}
+
+
+/* Animate transforms instead of top: avoid a layout pass on each frame. */
+@keyframes uq-ambient-fall {
+  0% { transform: translate3d(0,-6vh,0) rotate(0deg); opacity: 1; }
+  25% { transform: translate3d(7px,22vh,0) rotate(45deg); }
+  50% { transform: translate3d(-5px,50vh,0) rotate(-30deg); }
+  75% { transform: translate3d(6px,78vh,0) rotate(60deg); }
+  100% { transform: translate3d(0,106vh,0) rotate(120deg); opacity: .5; }
+}
+.ambient-blossoms-container .blossom {
+  top: 0;
+  background-image: url('/bloom-ambient.webp');
+  animation-name: uq-ambient-fall;
+}
+@media(max-width:600px) {
+  .ambient-blossoms-container { mask-image:none; -webkit-mask-image:none; }
+  .ambient-blossoms-container .blossom:nth-child(2),
+  .ambient-blossoms-container .blossom:nth-child(3),
+  .ambient-blossoms-container .blossom:nth-child(5),
+  .ambient-blossoms-container .blossom:nth-child(7) { display:none; }
+  .ambient-blossoms-container .blossom:nth-child(1) { left:1%; }
+  .ambient-blossoms-container .blossom:nth-child(4) { left:2%; }
+  .ambient-blossoms-container .blossom:nth-child(6) { left:calc(100% - 22px); }
+  .ambient-blossoms-container .blossom:nth-child(8) { left:calc(100% - 15px); }
+}

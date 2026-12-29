@@ -171,3 +171,35 @@ html.dark:has(.uq-study-screen,.uq-landing)::-webkit-scrollbar-track{background:
 .uq-polish-rag .rag-library-main .study-panel .text-blue-600{color:var(--p-accent)}
 .uq-polish-mentor .mentor-chat .bg-red-600{background:var(--p-brand);color:#fff}
 .uq-polish-mentor .mentor-chat .bg-red-600:hover{background:#3434a1}
+
+.uq-route-loading{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:12px;background:#fffcf5;color:#4242c2;font-weight:750}
+.dark .uq-route-loading{background:#101426;color:#b3b9ff}
+.uq-route-spinner{height:24px;width:24px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:uq-route-spin .8s linear infinite}
+@keyframes uq-route-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.uq-route-spinner{animation:none}}
+/* iOS: 16px form text prevents automatic zoom on focus. Avoid costly
+   blurred fixed header layers on narrow touch screens. */
+@media(max-width:700px) and (pointer:coarse){
+  :is(.uq-study-screen,.uq-landing) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select){font-size:max(16px,1em)}
+  :is(.uq-study-screen,.uq-landing) header{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  :is(.uq-study-screen,.uq-landing) .uq-mobile-menu{z-index:70}
+  :is(.uq-study-screen,.uq-landing) .uq-mobile-menu-panel{overscroll-behavior:contain;max-width:100%;padding-bottom:env(safe-area-inset-bottom)}
+  html:has(:is(.uq-study-screen,.uq-landing) .uq-mobile-menu){overflow-y:hidden}
+}
+
+@media(max-width:480px){
+ .uq-polish-editor .editor-course-row{align-items:stretch;flex-direction:column;gap:5px}
+ .uq-polish-editor .editor-course-row input{width:100%;min-width:0}
+ .uq-polish-editor .editor-top-actions{gap:7px}
+ .uq-polish-editor .editor-top-actions button{flex:1;justify-content:center;padding-inline:9px;white-space:nowrap}
+}
+
+/* The theme switch belongs in the phone navigation, not on top of forms. */
+@media(max-width:700px) and (pointer:coarse){
+ html:has(:is(.uq-study-screen,.uq-landing) header .uq-inline-theme) .uq-floating-theme{display:none}
+ :is(.uq-study-screen,.uq-landing) header:has(.uq-inline-theme){transform:none!important;translate:none!important}
+ :is(.uq-study-screen,.uq-landing) header .uq-inline-theme{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;border:1px solid #dedfee;background:#f2f0ff;color:#4242c2}
+ .dark :is(.uq-study-screen,.uq-landing) header .uq-inline-theme{background:#252b48;border-color:#42496a;color:#ffd751}
+ :is(.uq-study-screen,.uq-landing) header .uq-inline-theme svg{width:20px;height:20px;animation:none}
+ html:has(.uq-study-screen,.uq-landing) button[aria-label="Scroll to top"]{bottom:calc(10px + env(safe-area-inset-bottom));right:10px;padding:9px;background:#4849c4}
+}

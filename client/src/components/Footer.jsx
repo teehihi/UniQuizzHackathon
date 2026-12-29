@@ -13,7 +13,9 @@ export default function Footer() {
         {/* Cột 1: Thêm 'md:col-span-2' */}
         <div className="flex flex-col py-4 px-4 md:col-span-2">
           <img
-            src="/logo.png"
+            src="/logo-ui.webp"
+            loading="lazy"
+            decoding="async"
             alt="UniQuizz Logo"
             className="w-32 h-auto object-contain mb-4 drop-shadow-lg"
           />

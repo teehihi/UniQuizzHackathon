@@ -1,12 +1,12 @@
 import { useTheme } from '../contexts/ThemeContext';
 
-export default function ThemeToggle() {
+export default function ThemeToggle({ inline = false }) {
   const { isDark, toggleTheme } = useTheme();
 
   return (
     <button
       onClick={toggleTheme}
-      className="fixed top-20 right-6 z-50 p-3 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-all duration-300 shadow-xl hover:shadow-2xl hover:scale-110 border border-gray-200 dark:border-gray-600"
+      className={inline ? "uq-inline-theme hidden" : "uq-floating-theme fixed top-20 right-6 z-50 p-3 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-all duration-300 shadow-xl hover:shadow-2xl hover:scale-110 border border-gray-200 dark:border-gray-600"}
       aria-label="Toggle theme"
       title={isDark ? "Chuyển sang chế độ sáng" : "Chuyển sang chế độ tối"}
     >

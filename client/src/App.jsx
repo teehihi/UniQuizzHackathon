@@ -9,29 +9,28 @@ import ScrollToTop from "./components/ScrollToTop";
 import Analytics from "./components/Analytics";
 import ErrorBoundary from "./components/ErrorBoundary";
 import InstallPWA from "./components/InstallPWA";
-import { useEffect } from "react";
-import { registerServiceWorker } from "./utils/pwa";
+import { lazy, Suspense, useEffect } from "react";
 import Home from "./pages/Home";
-import Register from "./pages/Register";
-import Login from "./pages/Login";
-import MyQuizzes from "./pages/MyQuizzes";
-import CreateQuiz from "./pages/CreateQuiz";
-import EditQuiz from "./pages/EditQuiz";
-import QuizPlayer from "./pages/QuizPlayer";
-import MentorPage from "./pages/MentorPage";
-import Dashboard from "./pages/Dashboard";
-import TermsOfService from "./pages/TermsOfService";
-import PrivacyPolicy from "./pages/PrivacyPolicy";
-import VerifyEmail from "./pages/VerifyEmail";
-import VocabularyPage from './pages/VocabularyPage'; 
-import FlashcardPage from './pages/FlashcardPage';
-import TopicDetailsPage from './pages/TopicDetailsPage';
-import FlashcardHubPage from './pages/FlashcardHubPage';
-import CreateFlashcardPage from './pages/CreateFlashcardPage';
-import MyFlashcards from './pages/MyFlashcards';
-import ForgotPassword from './pages/ForgotPassword';
-import SearchPage from './pages/SearchPage';
-import RAGDocumentsPage from './pages/RAGDocumentsPage';
+const Register = lazy(() => import("./pages/Register"));
+const Login = lazy(() => import("./pages/Login"));
+const MyQuizzes = lazy(() => import("./pages/MyQuizzes"));
+const CreateQuiz = lazy(() => import("./pages/CreateQuiz"));
+const EditQuiz = lazy(() => import("./pages/EditQuiz"));
+const QuizPlayer = lazy(() => import("./pages/QuizPlayer"));
+const MentorPage = lazy(() => import("./pages/MentorPage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const TermsOfService = lazy(() => import("./pages/TermsOfService"));
+const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
+const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
+const VocabularyPage = lazy(() => import("./pages/VocabularyPage"));
+const FlashcardPage = lazy(() => import("./pages/FlashcardPage"));
+const TopicDetailsPage = lazy(() => import("./pages/TopicDetailsPage"));
+const FlashcardHubPage = lazy(() => import("./pages/FlashcardHubPage"));
+const CreateFlashcardPage = lazy(() => import("./pages/CreateFlashcardPage"));
+const MyFlashcards = lazy(() => import("./pages/MyFlashcards"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const SearchPage = lazy(() => import("./pages/SearchPage"));
+const RAGDocumentsPage = lazy(() => import("./pages/RAGDocumentsPage"));
 import RoomRedirect from './pages/RoomRedirect';
 import CreateRoom from './pages/CreateRoom';
 import JoinRoom from './pages/JoinRoom';
@@ -81,6 +80,7 @@ export default function App() {
             pauseOnHover
             theme="colored"
           />
+          <Suspense fallback={<div className="uq-route-loading" role="status"><span className="uq-route-spinner" aria-hidden="true" />Đang tải trang…</div>}>
           <Routes>
         <Route path="/" element={<><FallingBlossoms ambient /><Home /></>} />
         <Route path="/register" element={<StudySurface blossoms><Register /></StudySurface>} />
@@ -128,6 +128,7 @@ export default function App() {
         <Route path="/r/:roomCode" element={<RoomRedirect />} />
         
         </Routes>
+          </Suspense>
       </BrowserRouter>
       </ThemeProvider>
     </ErrorBoundary>

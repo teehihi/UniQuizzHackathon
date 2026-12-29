@@ -1,6 +1,6 @@
 import { useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import * as PIXI from "pixi.js";
-import { Live2DModel } from "pixi-live2d-display/cubism4";
+import { Live2DModel, MotionPriority } from "pixi-live2d-display/cubism4";
 
 Live2DModel.registerTicker(PIXI.Ticker);
 
@@ -102,7 +102,7 @@ const Live2DWidget = forwardRef((props, ref) => {
         for (const motionName of speakingMotions) {
           try {
             if (modelRef.current.internalModel?.motionManager?.motionGroups?.[motionName]) {
-              modelRef.current.motion(motionName, 0, PIXI.PRIORITY.HIGH);
+              modelRef.current.motion(motionName, 0, MotionPriority.FORCE);
               motionPlayed = true;
               break;
             }

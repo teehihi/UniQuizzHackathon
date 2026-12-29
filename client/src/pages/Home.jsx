@@ -175,17 +175,33 @@ const feedbackData = [
 ];
 function LegacyTestimonials() {
   const [startIndex, setStartIndex] = useState(0);
+  const testimonialRef = useRef(null);
   const reduceMotion = useReducedMotion();
   const nextSlide = () => setStartIndex((previous) => (previous + 1) % feedbackData.length);
   const prevSlide = () => setStartIndex((previous) => (previous - 1 + feedbackData.length) % feedbackData.length);
   useEffect(() => {
     if (reduceMotion) return undefined;
-    const timer = window.setInterval(() => setStartIndex((previous) => (previous + 1) % feedbackData.length), 6000);
-    return () => window.clearInterval(timer);
+    let timer;
+    const stop = () => { window.clearInterval(timer); timer = undefined; };
+    const start = () => {
+      if (timer === undefined && !document.hidden) {
+        timer = window.setInterval(() => setStartIndex(previous => (previous + 1) % feedbackData.length), 6000);
+      }
+    };
+    let visible = true;
+    const sync = () => { if (visible && !document.hidden) start(); else stop(); };
+    let observer;
+    if ("IntersectionObserver" in window && testimonialRef.current) {
+      visible = false;
+      observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); });
+      observer.observe(testimonialRef.current);
+    } else sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => { stop(); observer?.disconnect(); document.removeEventListener("visibilitychange", sync); };
   }, [reduceMotion]);
   const visibleCards = [0, 1, 2].map((offset) => feedbackData[(startIndex + offset) % feedbackData.length]);
   return (
-    <div className="legacy-testimonials">
+    <div className="legacy-testimonials" ref={testimonialRef}>
       {/* ⭐ TESTIMONIALS - Reviews từ người dùng ⭐ */}
       <motion.section
         className="py-24 relative z-10 overflow-hidden"

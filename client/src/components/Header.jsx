@@ -7,11 +7,12 @@ import {
   faSearch
 } from '@fortawesome/free-solid-svg-icons';
 import ProfileModal from "./ProfileModal";
+import ThemeToggle from "./ThemeToggle";
 
 export default function Header({ landing = false }) {
   const [user, setUser] = useState(null);
   const [showHeader, setShowHeader] = useState(true);
-  const [lastScrollY, setLastScrollY] = useState(0);
+  const lastScrollY = useRef(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showQuizDropdown, setShowQuizDropdown] = useState(false);
@@ -54,17 +55,17 @@ export default function Header({ landing = false }) {
   useEffect(() => {
     const handleScroll = () => {
       const currentY = window.scrollY;
-      if (currentY > lastScrollY && currentY > 50) {
+      if (currentY > lastScrollY.current && currentY > 50) {
         setShowHeader(false);
       } else {
         setShowHeader(true);
       }
-      setLastScrollY(currentY);
+      lastScrollY.current = currentY;
     };
 
-    window.addEventListener("scroll", handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
-  }, [lastScrollY]);
+  }, []);
 
 
 
@@ -90,7 +91,7 @@ export default function Header({ landing = false }) {
       >
         {/* Logo */}
         <Link to="/" className="shrink-0">
-          <img src="/logo.png" alt="UniQuizz Logo" className={`h-12 w-auto ${landing ? "landing-original-logo" : ""}`} />
+          <img src="/logo-ui.webp" alt="UniQuizz Logo" decoding="async" className={`h-12 w-auto ${landing ? "landing-original-logo" : ""}`} />
         </Link>
 
         {/* Desktop Navigation */}
@@ -304,6 +305,8 @@ export default function Header({ landing = false }) {
         </div>
 
         {/* Mobile Menu Button */}
+        <div className={`${landing ? "xl:hidden" : "lg:hidden"} flex items-center gap-1`}>
+        <ThemeToggle inline />
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           aria-label={mobileMenuOpen ? "Đóng menu" : "Mở menu"}
@@ -320,13 +323,14 @@ export default function Header({ landing = false }) {
             </svg>
           )}
         </button>
+        </div>
       </header>
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className={`fixed inset-0 z-40 ${landing ? "xl:hidden" : "lg:hidden"}`}>
+        <div className={`uq-mobile-menu fixed inset-0 z-40 ${landing ? "xl:hidden" : "lg:hidden"}`}>
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
-          <div className="fixed right-0 top-0 bottom-0 w-72 bg-white dark:bg-gray-800 shadow-xl overflow-y-auto">
+          <div className="uq-mobile-menu-panel fixed right-0 top-0 bottom-0 w-72 bg-white dark:bg-gray-800 shadow-xl overflow-y-auto">
             <div className="p-6 pt-16">
               <button
                 onClick={() => setMobileMenuOpen(false)}

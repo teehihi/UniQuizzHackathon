@@ -388,12 +388,13 @@ export default function EditQuiz() {
                       title="Bấm để sửa tiêu đề Quiz"
                     />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider shrink-0">
+                  <div className="editor-course-row flex items-center gap-2">
+                    <label htmlFor="edit-course-code" className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider shrink-0">
                       Mã môn / Chủ đề:
                     </label>
                     <input
                       type="text"
+                      id="edit-course-code"
                       value={courseCode}
                       onChange={(e) => setCourseCode(e.target.value)}
                       placeholder="GENERAL, CS101..."
@@ -407,7 +408,7 @@ export default function EditQuiz() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="editor-top-actions flex flex-wrap items-center gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => navigate("/myquizzes")}

@@ -14,7 +14,9 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
   useEffect(() => {
     const host = mount.current;
     if (!host || !modelUrl) return;
-    let renderer, frame, model, mixer, observer;
+    let renderer, frame, model, mixer, observer, visibilityObserver;
+    let visible = true;
+    const mobile = matchMedia("(max-width: 700px) and (pointer: coarse)").matches;
     let cancelled = false;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 100);
@@ -42,7 +44,7 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
     };
     try {
       renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.2 : 1.6));
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -58,6 +60,10 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
       observer = new ResizeObserver(resize);
       observer.observe(host);
       resize();
+      if ("IntersectionObserver" in window) {
+        visibilityObserver = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
+        visibilityObserver.observe(host);
+      }
       scene.add(new THREE.HemisphereLight(0xfff6ef, 0xaaa1c1, 1.1));
       const key = new THREE.DirectionalLight(0xfff3e7, 1.0);
       key.position.set(-3, 4, 5);
@@ -109,6 +115,8 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
         if (cancelled) return;
         frame = requestAnimationFrame(animate);
         const now = performance.now();
+        if (document.hidden || !visible) { lastFrameTime = now; return; }
+        if (mobile && now - lastFrameTime < 30) return;
         const dt = Math.max(0, Math.min(.08, (now - lastFrameTime) / 1000));
         lastFrameTime = now;
         elapsed += dt;
@@ -148,6 +156,7 @@ export default function HinaAvatar({ analyserRef, processingRef, onReady, onErro
       cancelled = true;
       cancelAnimationFrame(frame);
       observer?.disconnect();
+      visibilityObserver?.disconnect();
       mixer?.stopAllAction();
       if (model) { mixer?.uncacheRoot(model); disposeModel(model); }
       renderer?.dispose();
