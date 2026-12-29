@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import Header from "../components/Header.jsx";
 import FAQItem from "../components/FAQItem.jsx";
+import FeedbackCard from "../components/FeedbackCard.jsx";
 import Footer from "../components/Footer.jsx";
 import { motion, useReducedMotion } from "framer-motion";
 import "./Home.css";
@@ -135,6 +136,175 @@ const legacyFaqs = [
 ];
 const legacyFade = { hidden: { opacity: 0, y: 26 }, visible: { opacity: 1, y: 0, transition: { duration: 0.5 } } };
 
+const feedbackData = [
+  {
+    quote: "Quả thật là cứu tinh mùa thi! Chỉ mất 3 phút upload file slide 70 trang, AI đã trả về bộ quiz hoàn chỉnh.",
+    name: "Nguyễn Ngọc Tuấn",
+    role: "Sinh viên năm 3, ĐH HUTECH",
+    avatarInitial: "P",
+    bgColor: "bg-green-100",
+  },
+  {
+    quote: "Giao diện Tết quá ấm áp! UniQuizz giúp mình giảm bớt áp lực ôn thi nhờ sự tập trung cao độ.",
+    name: "Lê Kim Nghĩa",
+    role: "Sinh viên năm 4, FTU",
+    avatarInitial: "N",
+    bgColor: "bg-yellow-100",
+  },
+  {
+    quote: "Mentor AI quá đỉnh! Giải thích kiến thức siêu chi tiết. Cảm giác như có gia sư 1 kèm 1.",
+    name: "Lê Quốc Khánh",
+    role: "Sinh viên năm 2, UEH",
+    avatarInitial: "T",
+    bgColor: "bg-blue-100",
+  },
+  {
+    quote: "Tuyệt vời cho Flash Card! AI tự động tách và tạo thẻ từ tài liệu rất thông minh.",
+    name: "Trần Hoàng Văn",
+    role: "Sinh viên năm cuối, HUB",
+    avatarInitial: "L",
+    bgColor: "bg-red-100",
+  },
+  {
+    quote: "Cơ chế tạo quiz rất thông minh, không mắc lỗi dịch thuật. Công cụ tốt nhất tôi từng dùng.",
+    name: "Công Trường",
+    role: "Sinh viên IT, HCMUTE",
+    avatarInitial: "H",
+    bgColor: "bg-purple-100",
+  },
+];
+function LegacyTestimonials() {
+  const [startIndex, setStartIndex] = useState(0);
+  const reduceMotion = useReducedMotion();
+  const nextSlide = () => setStartIndex((previous) => (previous + 1) % feedbackData.length);
+  const prevSlide = () => setStartIndex((previous) => (previous - 1 + feedbackData.length) % feedbackData.length);
+  useEffect(() => {
+    if (reduceMotion) return undefined;
+    const timer = window.setInterval(() => setStartIndex((previous) => (previous + 1) % feedbackData.length), 6000);
+    return () => window.clearInterval(timer);
+  }, [reduceMotion]);
+  const visibleCards = [0, 1, 2].map((offset) => feedbackData[(startIndex + offset) % feedbackData.length]);
+  return (
+    <div className="legacy-testimonials">
+      {/* ⭐ TESTIMONIALS - Reviews từ người dùng ⭐ */}
+      <motion.section
+        className="py-24 relative z-10 overflow-hidden"
+        variants={legacyFade}
+        initial={reduceMotion ? false : "hidden"}
+        whileInView="visible"
+        viewport={{ once: true, amount: 0.2 }}
+        custom={6}
+      >
+        {/* Background linear */}
+        <div className="absolute inset-0 bg-linear-to-b from-gray-50 via-red-50/30 to-orange-50/30 dark:from-gray-900 dark:via-red-950/20 dark:to-orange-950/20"></div>
+        {/* Decorative Elements */}
+        <div className="absolute top-10 left-10 w-20 h-20 bg-red-200 dark:bg-red-800 rounded-full opacity-20 blur-2xl"></div>
+        <div className="absolute bottom-10 right-10 w-32 h-32 bg-orange-200 dark:bg-orange-800 rounded-full opacity-20 blur-2xl"></div>
+        <div className="max-w-6xl mx-auto px-4 text-center relative z-10">
+          <motion.div
+            initial={{ y: 20, opacity: 0 }}
+            whileInView={{ y: 0, opacity: 1 }}
+            viewport={{ once: true }}
+            className="mb-16"
+          >
+            <h3 className="text-4xl md:text-5xl font-extrabold text-gray-800 dark:text-gray-100 mb-4">
+              Khách Hàng Nói Gì Về UniQuizz?
+            </h3>
+            <p className="text-gray-600 dark:text-gray-400 text-lg max-w-2xl mx-auto">
+              Những chia sẻ về trải nghiệm học tập cùng UniQuizz.
+            </p>
+          </motion.div>
+          <div className="relative max-w-5xl mx-auto px-4">
+            {/* Navigation Buttons */}
+            <button
+              onClick={prevSlide}
+              className="absolute left-0 top-1/2 -mt-6 z-20 p-4 rounded-full bg-white dark:bg-gray-800 shadow-2xl text-red-600 dark:text-red-400 
+              border border-red-100 dark:border-red-900 md:-ml-12
+              transform transition-all duration-300 ease-out 
+              hover:bg-red-50 dark:hover:bg-gray-700 hover:scale-110 hover:shadow-xl"
+              aria-label="Previous testimonial"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="h-6 w-6"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15 19l-7-7 7-7"
+                />
+              </svg>
+            </button>
+            {/* Testimonial Cards */}
+            <motion.div
+              key={startIndex}
+              initial={{ x: 100, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -100, opacity: 0 }}
+              transition={{ duration: 0.6, ease: "easeOut" }}
+              className="grid grid-cols-1 md:grid-cols-3 gap-6"
+            >
+              {visibleCards.map((card, index) => (
+                <motion.div
+                  key={index}
+                  initial={{ y: 20, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  transition={{ delay: index * 0.1 }}
+                >
+                  <FeedbackCard {...card} />
+                </motion.div>
+              ))}
+            </motion.div>
+            <button
+              onClick={nextSlide}
+              className="absolute right-0 top-1/2 -mt-6 z-20 p-4 rounded-full bg-white dark:bg-gray-800 shadow-2xl text-red-600 dark:text-red-400 
+              border border-red-100 dark:border-red-900 md:-mr-12
+              transform transition-all duration-300 ease-out 
+              hover:bg-red-50 dark:hover:bg-gray-700 hover:scale-110 hover:shadow-xl"
+              aria-label="Next testimonial"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="h-6 w-6"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M9 5l7 7-7 7"
+                />
+              </svg>
+            </button>
+          </div>
+          {/* Pagination Dots */}
+          <div className="flex justify-center mt-12 space-x-3">
+            {feedbackData.map((_, i) => (
+              <button
+                key={i}
+                onClick={() => setStartIndex(i)}
+                className={`h-3 rounded-full transition-all duration-300 ease-out hover:scale-125 cursor-pointer
+                ${i === startIndex
+                    ? "bg-linear-to-r from-red-600 to-orange-600 dark:from-red-500 dark:to-orange-500 w-8 shadow-lg"
+                    : "bg-gray-300 dark:bg-gray-600 w-3 hover:bg-gray-400 dark:hover:bg-gray-500"
+                  }`}
+                aria-label={`Chuyển đến feedback ${i + 1}`}
+              ></button>
+            ))}
+          </div>
+        </div>
+      </motion.section>
+
+    </div>
+  );
+}
+
 function LegacyBottom() {
   const reduceMotion = useReducedMotion();
   return (
@@ -148,6 +318,7 @@ function LegacyBottom() {
           </div>
         </div>
       </motion.section>
+      <LegacyTestimonials />
       <Footer />
     </div>
   );
