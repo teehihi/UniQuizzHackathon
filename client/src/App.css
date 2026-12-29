@@ -461,3 +461,75 @@ input, textarea, [contenteditable="true"], .cursor-text {
 .cursor-progress {
   cursor: url('/cursors/cursor-progress.png') 16 16, progress;
 }
+
+/* UniQuizz app page canvas.
+   Match the approved landing's cream and midnight navy backgrounds.
+   All rules are opt-in: the landing, create-room, join-room and match routes
+   are outside this scope. Existing layout and component colors are preserved. */
+.uq-study-screen {
+  display: contents;
+  --uq-page-bg: #fffcf5;
+  --uq-page-header: #fffcf5f5;
+  --uq-page-edge: #dedee9;
+}
+.dark .uq-study-screen {
+  --uq-page-bg: #101426;
+  --uq-page-header: #101426f5;
+  --uq-page-edge: #313951;
+}
+.uq-study-screen > .min-h-screen,
+.dark .uq-study-screen > .min-h-screen {
+  background: var(--uq-page-bg);
+}
+.uq-study-screen > .min-h-screen > header {
+  background: var(--uq-page-header);
+  box-shadow: 0 1px 0 var(--uq-page-edge);
+}
+
+/* Four older flashcard views had no dark mode. Provide matching readable
+   surfaces and text while retaining their existing red/green action colors. */
+.dark .uq-study-legacy > .min-h-screen {
+  color: #f4f3ff;
+}
+.dark .uq-study-legacy > .min-h-screen > main :is(.bg-white, .bg-gray-50, .bg-gray-100),
+.dark .uq-study-legacy > .min-h-screen > .fixed .bg-white {
+  background-color: #1b2238;
+}
+.dark .uq-study-legacy main :is(.bg-red-50, .bg-red-100) {
+  background-color: #39263b;
+}
+.dark .uq-study-legacy main :is(.bg-red-50, .bg-red-100):hover {
+  background-color: #472c45;
+}
+.dark .uq-study-legacy main .bg-green-50 {
+  background-color: #193b38;
+}
+.dark .uq-study-legacy main .bg-green-50:hover {
+  background-color: #214c47;
+}
+.dark .uq-study-legacy :is(main, .fixed .bg-white) :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #e3e7fa;
+}
+.dark .uq-study-legacy main :is(.text-gray-600, .text-gray-500, .text-gray-400) {
+  color: #b6c0da;
+}
+.dark .uq-study-legacy main :is(.text-red-700, .text-red-600, .text-red-500),
+.dark .uq-study-legacy > .min-h-screen > .text-red-600 {
+  color: #ff9aab;
+}
+.dark .uq-study-legacy main :is(.text-green-700, .text-green-600) {
+  color: #a6e9d0;
+}
+.dark .uq-study-legacy main :is(.border-gray-300, .border-white) {
+  border-color: #424c69;
+}
+.dark .uq-study-legacy main .bg-gray-300 {
+  background-color: #37435d;
+}
+.dark .uq-study-legacy main input:not([type="file"]) {
+  background-color: #151b31;
+  color: #f4f3ff;
+}
+.dark .uq-study-legacy main input::placeholder {
+  color: #a0abc5;
+}

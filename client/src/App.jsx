@@ -34,6 +34,16 @@ import RoomRedirect from './pages/RoomRedirect';
 import CreateRoom from './pages/CreateRoom';
 import JoinRoom from './pages/JoinRoom';
 import MultiplayerRoom from './pages/MultiplayerRoom';
+// Opt in only the ordinary pages. Multiplayer screens stay entirely outside
+// this visual scope (including the create-room form).
+function StudySurface({ children, legacy = false }) {
+  return (
+    <div className={legacy ? "uq-study-screen uq-study-legacy" : "uq-study-screen"}>
+      {children}
+    </div>
+  );
+}
+
 export default function App() {
   // Unregister Service Worker to fix white screen issue
   useEffect(() => {
@@ -70,43 +80,43 @@ export default function App() {
           />
           <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/verify-email" element={<VerifyEmail />} />
-        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/register" element={<StudySurface><Register /></StudySurface>} />
+        <Route path="/login" element={<StudySurface><Login /></StudySurface>} />
+        <Route path="/forgot-password" element={<StudySurface><ForgotPassword /></StudySurface>} />
+        <Route path="/verify-email" element={<StudySurface><VerifyEmail /></StudySurface>} />
+        <Route path="/dashboard" element={<StudySurface><Dashboard /></StudySurface>} />
 
-        <Route path="/myquizzes" element={<MyQuizzes />} />
+        <Route path="/myquizzes" element={<StudySurface><MyQuizzes /></StudySurface>} />
 
-        <Route path="/create" element={<CreateQuiz />} />
-        <Route path="/edit-quiz/:id" element={<EditQuiz />} />
+        <Route path="/create" element={<StudySurface><CreateQuiz /></StudySurface>} />
+        <Route path="/edit-quiz/:id" element={<StudySurface><EditQuiz /></StudySurface>} />
 
-        <Route path="/quiz/:quizId" element={<QuizPlayer />} />
-        <Route path="/mentor" element={<MentorPage />} />
-        <Route path="/terms" element={<TermsOfService />} />
-        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/quiz/:quizId" element={<StudySurface><QuizPlayer /></StudySurface>} />
+        <Route path="/mentor" element={<StudySurface><MentorPage /></StudySurface>} />
+        <Route path="/terms" element={<StudySurface><TermsOfService /></StudySurface>} />
+        <Route path="/privacy" element={<StudySurface><PrivacyPolicy /></StudySurface>} />
 
         {/* ⚠️ Routes mới cho Học Từ Vựng */}
-        <Route path="/flashcard-hub" element={<FlashcardHubPage />} />
-        <Route path="/create-flashcard" element={<CreateFlashcardPage />} />
-        <Route path="/my-flashcards" element={<MyFlashcards />} />
+        <Route path="/flashcard-hub" element={<StudySurface legacy><FlashcardHubPage /></StudySurface>} />
+        <Route path="/create-flashcard" element={<StudySurface legacy><CreateFlashcardPage /></StudySurface>} />
+        <Route path="/my-flashcards" element={<StudySurface><MyFlashcards /></StudySurface>} />
 
         {/* RAG Documents */}
-        <Route path="/rag-documents" element={<RAGDocumentsPage />} />
-        <Route path="/vocabulary" element={<VocabularyPage />} />
+        <Route path="/rag-documents" element={<StudySurface><RAGDocumentsPage /></StudySurface>} />
+        <Route path="/vocabulary" element={<StudySurface legacy><VocabularyPage /></StudySurface>} />
         <Route 
           path="/topic-details/:topicId" 
-          element={<TopicDetailsPage />} 
+          element={<StudySurface legacy><TopicDetailsPage /></StudySurface>} 
           // ⭐️ THÊM KEY ĐỂ BUỘC COMPONENT RENDER LẠI KHI topicId THAY ĐỔI ⭐️
           key={location.pathname} 
         />
-        <Route path="/flashcard/:topicId" element={<FlashcardPage />} />
+        <Route path="/flashcard/:topicId" element={<StudySurface><FlashcardPage /></StudySurface>} />
 
         {/* Route tìm kiếm */}
-        <Route path="/search" element={<SearchPage />} />
+        <Route path="/search" element={<StudySurface><SearchPage /></StudySurface>} />
 
         {/* Route xem quiz công khai */}
-        <Route path="/decks/public/:id" element={<QuizPlayer />} />
+        <Route path="/decks/public/:id" element={<StudySurface><QuizPlayer /></StudySurface>} />
 
         {/* Multiplayer Routes */}
         <Route path="/create-room" element={<CreateRoom />} />
