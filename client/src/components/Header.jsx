@@ -8,7 +8,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import ProfileModal from "./ProfileModal";
 
-export default function Header() {
+export default function Header({ landing = false }) {
   const [user, setUser] = useState(null);
   const [showHeader, setShowHeader] = useState(true);
   const [lastScrollY, setLastScrollY] = useState(0);
@@ -82,6 +82,7 @@ export default function Header() {
         className={`
           w-full py-4 px-6 flex justify-between items-center
           fixed top-0 left-0 right-0 z-50
+          ${landing ? "landing-header" : ""}
           bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm shadow-md
           transition-transform duration-300
           ${showHeader && !mobileMenuOpen ? "translate-y-0" : "-translate-y-full"}
@@ -89,11 +90,16 @@ export default function Header() {
       >
         {/* Logo */}
         <Link to="/" className="shrink-0">
-          <img src="/logo.png" alt="UniQuizz Logo" className="h-12 w-auto" />
+          {landing ? (
+            <span className="logo" aria-label="UniQuizz Logo">
+              <img src="/landing/mark.svg" alt="" />
+              <span>Uni<i>Quizz</i></span>
+            </span>
+          ) : <img src="/logo.png" alt="UniQuizz Logo" className="h-12 w-auto" />}
         </Link>
 
         {/* Desktop Navigation */}
-        <div className="hidden lg:flex items-center gap-6">
+        <div className={`hidden ${landing ? "xl:flex" : "lg:flex"} items-center gap-6`}>
           <nav className="flex gap-2 text-gray-700 dark:text-gray-300 font-medium">
             <Link 
               to="/" 
@@ -249,6 +255,7 @@ export default function Header() {
           </nav>
 
           <div className="w-px h-6 bg-gray-300 dark:bg-gray-600"></div>
+          {landing && <Link to="/join-room" className="landing-join">Vào phòng</Link>}
 
           {user ? (
             <div className="flex items-center gap-3">
@@ -268,7 +275,7 @@ export default function Header() {
                   />
                 ) : null}
                 <div 
-                  className={`w-9 h-9 rounded-full bg-linear-to-br from-red-600 to-orange-600 text-white flex items-center justify-center font-bold ${user.avatar && user.avatar.trim() !== '' ? 'hidden' : 'flex'}`}
+                  className={`w-9 h-9 rounded-full bg-linear-to-br from-red-600 to-orange-600 text-white flex items-center justify-center font-bold ${landing ? 'landing-avatar' : ''} ${user.avatar && user.avatar.trim() !== '' ? 'hidden' : 'flex'}`}
                 >
                   {(user.fullName || user.email).charAt(0).toUpperCase()}
                 </div>
@@ -293,9 +300,9 @@ export default function Header() {
               </Link>
               <Link
                 to="/register"
-                className="px-5 py-2 bg-linear-to-r from-red-600 to-orange-600 text-white rounded-lg hover:from-red-700 hover:to-orange-700 shadow-sm transition"
+                className={`px-5 py-2 text-white rounded-lg shadow-sm transition ${landing ? "landing-register" : "bg-linear-to-r from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700"}`}
               >
-                Đăng ký
+                {landing ? "Bắt đầu miễn phí" : "Đăng ký"}
               </Link>
             </div>
           )}
@@ -304,7 +311,9 @@ export default function Header() {
         {/* Mobile Menu Button */}
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="lg:hidden p-2 text-gray-700 dark:text-gray-300"
+          aria-label={mobileMenuOpen ? "Đóng menu" : "Mở menu"}
+          aria-expanded={mobileMenuOpen}
+          className={`${landing ? "xl:hidden" : "lg:hidden"} p-2 text-gray-700 dark:text-gray-300`}
         >
           {mobileMenuOpen ? (
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -320,12 +329,13 @@ export default function Header() {
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div className={`fixed inset-0 z-40 ${landing ? "xl:hidden" : "lg:hidden"}`}>
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
           <div className="fixed right-0 top-0 bottom-0 w-72 bg-white dark:bg-gray-800 shadow-xl overflow-y-auto">
             <div className="p-6 pt-16">
               <button
                 onClick={() => setMobileMenuOpen(false)}
+                aria-label="Đóng menu"
                 className="absolute top-4 right-4 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 z-50"
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -524,7 +534,7 @@ export default function Header() {
                     <Link to="/login" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 text-center rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition">
                       Đăng nhập
                     </Link>
-                    <Link to="/register" onClick={() => setMobileMenuOpen(false)} className="px-4 py-2 bg-linear-to-r from-red-600 to-orange-600 text-white rounded-lg hover:from-red-700 hover:to-orange-700 text-center transition">
+                    <Link to="/register" onClick={() => setMobileMenuOpen(false)} className={`px-4 py-2 text-white rounded-lg text-center transition ${landing ? "landing-register" : "bg-linear-to-r from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700"}`}>
                       Đăng ký
                     </Link>
                   </>
