@@ -102,3 +102,112 @@
   .uq-landing .mascot{width:96px;height:134px;top:0;right:1px}
 }
 @media(max-width:1360px){.uq-landing .landing-header .landing-join{display:none}.uq-landing .landing-header nav a,.uq-landing .landing-header nav button{padding-inline:8px}}
+
+/* Landing polish: real mini-game and flashcard, original brand, scoped motion. */
+.uq-landing .landing-original-logo{max-width:132px;object-fit:contain}
+.uq-landing .landing-footer-brand{display:flex;align-items:center;gap:12px}
+.uq-landing .landing-footer-brand img{max-width:104px;max-height:46px;object-fit:contain}
+.uq-landing .hero{isolation:isolate}
+.uq-landing .hero:after{content:"";position:absolute;z-index:-1;width:710px;height:710px;border:1px solid #ffffff16;border-radius:50%;top:-145px;right:-140px;box-shadow:0 0 0 60px #ffffff05,0 0 0 120px #ffffff04,0 0 0 180px #ffffff03;pointer-events:none}
+.uq-landing .hero-copy{position:relative}
+.uq-landing .hero-copy .eyebrow,.uq-landing .hero-copy h1,.uq-landing .hero-copy p,.uq-landing .hero-actions,.uq-landing .helper,.uq-landing .stage{animation:uq-appear .62s cubic-bezier(.2,.85,.25,1) both}
+.uq-landing .hero-copy h1{animation-delay:.08s}
+.uq-landing .hero-copy p{animation-delay:.16s}
+.uq-landing .hero-actions{animation-delay:.24s}
+.uq-landing .helper{animation-delay:.3s}
+.uq-landing .stage{animation-delay:.15s}
+@keyframes uq-appear{from{opacity:0;translate:0 24px}to{opacity:1;translate:0 0}}
+@keyframes uq-mascot-bob{0%,100%{translate:0 0;rotate:0deg}50%{translate:0 -7px;rotate:1.7deg}}
+@keyframes uq-flash-turn{from{opacity:.45;transform:rotateY(-40deg)}to{opacity:1;transform:rotateY(0)}}
+@keyframes uq-dot{0%,100%{box-shadow:0 0 0 0 #fff7}50%{box-shadow:0 0 0 5px #fff0}}
+.uq-landing .hero .mascot{animation:uq-mascot-bob 4.6s ease-in-out infinite;transform-origin:50% 70%}
+.uq-landing .hero .flash{pointer-events:auto;cursor:pointer;text-align:left;transition:transform .2s ease,box-shadow .2s}
+.uq-landing .hero .flash:hover{transform:rotate(2deg) scale(1.035);box-shadow:0 14px 24px #1c205158}
+.uq-landing .hero .flash:focus-visible{outline:3px solid white;outline-offset:4px}
+.uq-landing .flash-word{animation:uq-flash-turn .28s ease-out}
+.uq-landing .demo-live-dot{display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;margin-right:6px;animation:uq-dot 2s ease-in-out infinite}
+.uq-landing .demo-progress{display:flex;gap:6px}
+.uq-landing .demo-progress i{height:6px;background:#e1ddde;flex:1;border-radius:4px}
+.uq-landing .demo-progress i.active{background:#4345c6}
+.uq-landing .hero .quiz{min-height:278px;z-index:2}
+.uq-landing .demo-question{animation:uq-appear .32s ease-out both}
+.uq-landing .hero .answer[aria-disabled="true"]{cursor:default}
+.uq-landing .demo-bottom-row{display:flex;gap:8px;align-items:center;justify-content:space-between;min-height:42px;padding-top:5px}
+.uq-landing .demo-bottom-row .feedback{font-size:11px;margin:0;line-height:1.42;flex:1;color:#266b4c}
+.uq-landing .demo-bottom-row .feedback[data-correct="false"]{color:#9f412e}
+.uq-landing .demo-next{flex-shrink:0;background:#4145bc;color:white;border:0;border-radius:8px;font-size:11px;font-weight:800;white-space:nowrap;padding:8px 10px}
+.uq-landing .demo-next:hover{background:#31359e}
+.uq-landing .demo-result{text-align:center;color:#1f2551;min-height:207px;padding:8px 0 0}
+.uq-landing .demo-medal{font-size:25px;color:#ba8125}
+.uq-landing .demo-result h2{margin:2px 0 8px;font-size:24px}
+.uq-landing .demo-result-score{font-size:37px;font-weight:900;color:#4145bc;line-height:1}
+.uq-landing .demo-result p{font-size:12px;color:#626a83;margin:7px 0 13px;line-height:1.4}
+.uq-landing .demo-result .demo-next{font-size:12px;padding:9px 14px}
+.uq-landing .card[data-revealed="true"],.uq-landing .section-head[data-revealed="true"],.uq-landing [data-reveal][data-revealed="true"]{animation:uq-appear .55s cubic-bezier(.2,.85,.25,1) both}
+.uq-landing .card:nth-child(2)[data-revealed="true"]{animation-delay:.07s}
+.uq-landing .card:nth-child(3)[data-revealed="true"]{animation-delay:.14s}
+.uq-landing .card:nth-child(4)[data-revealed="true"]{animation-delay:.21s}
+.uq-landing .card .go:before{content:"";position:absolute;inset:0;z-index:1;border-radius:18px}
+.uq-landing .card:has(a:focus-visible){outline:3px solid #676ce6;outline-offset:4px}
+.uq-landing .card .visual img{transition:transform .38s cubic-bezier(.2,.8,.2,1)}
+.uq-landing .card:hover .visual img{transform:translateY(-4px) rotate(-4deg) scale(1.04)}
+.uq-landing .path-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.uq-landing .study-path,.uq-landing .battle-path{display:grid;grid-template-columns:1.04fr .96fr;overflow:hidden;align-items:center;gap:6px;padding:27px 23px;border-radius:20px;min-height:260px;position:relative;isolation:isolate}
+.uq-landing .study-path{background:#e5e3ff;color:#272661}
+.uq-landing .battle-path{background:#ffe493;color:#3b3150}
+.uq-landing .path-copy{z-index:1}
+.uq-landing .path-kicker{font-size:11px;font-weight:850;letter-spacing:1.1px}
+.uq-landing .path-copy h3{font-size:clamp(25px,2.5vw,34px);font-weight:900;letter-spacing:-1px;line-height:1.15;margin:12px 0}
+.uq-landing .path-copy p{font-size:13px;line-height:1.6;max-width:240px;color:#555579;margin:0 0 15px}
+.uq-landing .battle-path .path-copy p{color:#665938}
+.uq-landing .path-cta{background:#4345c6!important;color:white!important;display:inline-flex;gap:10px;align-items:center;padding:10px 13px;border-radius:10px;font-size:13px;font-weight:800}
+.uq-landing .battle-path .path-cta{background:#39335b!important}
+.uq-landing .path-cta:hover{filter:brightness(.9)}
+.uq-landing .path-illustration{padding:8px;position:relative}
+.uq-landing .path-illustration:before{content:"";position:absolute;inset:5px;border-radius:50%;background:#fff7;transform:rotate(-14deg);z-index:-1}
+.uq-landing .source-ticket{display:flex;align-items:center;gap:10px;padding:13px 10px;background:#fffdfb;border:1px solid #cbc8ed;border-radius:13px;color:#272661;box-shadow:0 7px 15px #28266119;transform:rotate(-3deg)}
+.uq-landing .source-ticket>span{display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;border-radius:9px;background:#e8e5ff;font-size:18px;font-weight:900;color:#4345c6}
+.uq-landing .source-ticket b{display:block;font-size:12px;line-height:1.35}
+.uq-landing .source-ticket small{font-size:10px;color:#6e6c99;font-weight:650}
+.uq-landing .path-arrow{text-align:center;color:#6761c8;font-size:23px;line-height:1.25;font-weight:900}
+.uq-landing .output-ticket{transform:rotate(3deg)}
+.uq-landing .output-ticket>span{background:#d6f4e5;color:#277857}
+.uq-landing .path-room{background:#3a367d;color:white;padding:18px 12px;border-radius:16px;text-align:center;box-shadow:0 9px 15px #3b31502e;transform:rotate(3deg)}
+.uq-landing .path-room small{color:#e0ddff;font-size:9px;font-weight:700;letter-spacing:.8px}
+.uq-landing .path-room strong{display:block;font-size:26px;letter-spacing:1px;margin:7px 0;font-weight:900;color:#ffdf6d}
+.uq-landing .path-room b{font-size:10px;font-weight:650;color:#e3e0ff}
+.uq-landing .path-avatars{display:flex;justify-content:center;gap:5px;margin:12px 0}
+.uq-landing .path-avatars span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid #fff6;background:#dfd9ff;color:#39335b;font-size:11px;font-weight:850}
+.uq-landing .path-avatars span:nth-child(2){background:#ffb2cf}
+.uq-landing .path-avatars span:nth-child(3){background:#abe3c8}
+.uq-landing .path-avatars span:last-child{background:#fff5;color:white}
+.dark .uq-landing .study-path{background:#262a5e;color:#efefff}
+.dark .uq-landing .study-path .path-copy p{color:#c3c5e9}
+.dark .uq-landing .battle-path{background:#564832;color:#fff2d7}
+.dark .uq-landing .battle-path .path-copy p{color:#f2dfae}
+.dark .uq-landing .path-illustration:before{background:#ffffff0e}
+@media(max-width:1000px){.uq-landing .path-grid{grid-template-columns:1fr}.uq-landing .battle-path,.uq-landing .study-path{max-width:none}}
+@media(max-width:640px){
+  .uq-landing .stage{height:505px}
+  .uq-landing .hero .quiz{min-height:272px;top:70px}
+  .uq-landing .hero .quiz h2{font-size:18px;min-height:43px}
+  .uq-landing .hero .flash{bottom:7px;width:145px;z-index:3}
+  .uq-landing .demo-bottom-row{min-height:44px}
+  .uq-landing .demo-next{font-size:10px;padding:7px}
+  .uq-landing .sticker{font-size:9px;top:20px}
+  .uq-landing .study-path,.uq-landing .battle-path{padding:19px 13px;gap:4px}
+  .uq-landing .path-copy h3{font-size:24px}
+  .uq-landing .path-copy p{font-size:12px}
+  .uq-landing .path-illustration{padding:4px}
+  .uq-landing .source-ticket{gap:5px;padding:9px 6px}
+  .uq-landing .source-ticket>span{width:23px;height:23px;font-size:12px;border-radius:6px}
+  .uq-landing .source-ticket b{font-size:10px}
+  .uq-landing .source-ticket small{font-size:8px}
+  .uq-landing .path-room{padding:12px 6px}
+  .uq-landing .path-room strong{font-size:21px}
+  .uq-landing .path-avatars span{width:23px;height:23px}
+}
+@media(prefers-reduced-motion:reduce){
+  .uq-landing .hero-copy .eyebrow,.uq-landing .hero-copy h1,.uq-landing .hero-copy p,.uq-landing .hero-actions,.uq-landing .helper,.uq-landing .stage,.uq-landing .hero .mascot,.uq-landing .flash-word,.uq-landing .demo-live-dot,.uq-landing .demo-question,.uq-landing [data-reveal][data-revealed="true"]{animation:none!important;translate:none!important;rotate:none!important}
+  .uq-landing .card:hover .visual img,.uq-landing .hero .flash:hover{transform:none!important}
+}

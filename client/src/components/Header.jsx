@@ -90,12 +90,7 @@ export default function Header({ landing = false }) {
       >
         {/* Logo */}
         <Link to="/" className="shrink-0">
-          {landing ? (
-            <span className="logo" aria-label="UniQuizz Logo">
-              <img src="/landing/mark.svg" alt="" />
-              <span>Uni<i>Quizz</i></span>
-            </span>
-          ) : <img src="/logo.png" alt="UniQuizz Logo" className="h-12 w-auto" />}
+          <img src="/logo.png" alt="UniQuizz Logo" className={`h-12 w-auto ${landing ? "landing-original-logo" : ""}`} />
         </Link>
 
         {/* Desktop Navigation */}
