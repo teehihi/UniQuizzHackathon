@@ -273,16 +273,13 @@ function TopicDetailsPage() {
   return (
     <div className="min-h-screen bg-[#fff7f0] relative flex flex-col">
       <Header />
-      <div className="h-16 sm:h-24"></div>
-
-      <main className="grow max-w-4xl mx-auto px-4 pt-2 relative z-10 w-full">
+      <main className="grow study-tools-main relative z-10">
         <div className="flex items-start justify-between mb-6">
           <button
             onClick={() =>
               navigate(type === "topic" ? "/vocabulary" : "/flashcard-hub")
             }
-            className="text-red-600 border border-red-300 bg-red-50 hover:bg-red-100 
-                                   px-4 py-2 rounded-full font-semibold transition duration-200 shadow-sm"
+            className="study-back px-4 py-2 transition"
           >
             ← Trở về {type === "topic" ? "Chủ đề" : "Hub Flashcard"}
           </button>
@@ -339,7 +336,7 @@ function TopicDetailsPage() {
           </div>
         </div>
 
-        <h1 className="text-4xl font-extrabold mb-4 text-red-700">
+        <h1 className="text-4xl font-extrabold mb-4 study-accent">
           {title}
           <span className="text-xl text-gray-500 ml-3">
             ({type === "topic" ? "Từ vựng" : "Bộ Flashcard"})
@@ -354,7 +351,7 @@ function TopicDetailsPage() {
             ⭐️ FORM THÊM TỪ (Đã đồng bộ giao diện)
             ============================================= */}
         {showAddForm && (
-          <div className="bg-white p-5 rounded-xl shadow-lg border-t-4 border-red-400 mb-8">
+          <div className="study-panel p-5 mb-8">
             {" "}
             {/* rounded-xl cho đồng bộ */}
             <h2 className="text-xl font-bold mb-3 text-gray-700">
@@ -451,7 +448,7 @@ function TopicDetailsPage() {
               <button
                 onClick={handleSaveWord}
                 // Nút Lưu: Đã đồng bộ style
-                className="px-6 py-2.5 bg-red-600 text-white rounded-full shadow-md hover:bg-red-700 transition duration-200 font-bold"
+                className="study-primary px-6 py-2.5 rounded-xl transition font-bold"
               >
                 Lưu
               </button>
@@ -475,7 +472,7 @@ function TopicDetailsPage() {
           {items?.map((item, index) => (
             <div
               key={index}
-              className="bg-white p-4 rounded-lg shadow-md border-l-4 border-red-400 flex justify-between items-center"
+              className="study-list-card flex justify-between items-center"
             >
               <div>
                 <div className="flex items-center space-x-3">

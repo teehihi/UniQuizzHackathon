@@ -229,14 +229,12 @@ function FlashcardPage() {
         }
       `}</style>
       <Header />
-      <main className="grow max-w-4xl mx-auto p-4 sm:p-6 text-center relative z-10 w-full mt-20">
+      <main className="grow flash-player-main text-center relative z-10">
         <motion.button
           onClick={() =>
             navigate(type === "topic" ? "/vocabulary" : "/flashcard-hub")
           }
-          className="mb-8 text-red-600 dark:text-red-400 border-2 border-red-300 dark:border-red-700 bg-white dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-gray-700 
-                     px-6 py-3 rounded-full font-semibold transition duration-200 shadow-md hover:shadow-lg
-                     flex items-center gap-2 mx-auto"
+          className="study-accent-soft mb-5 px-5 py-2.5 rounded-xl font-semibold transition flex items-center gap-2 mx-auto"
           whileHover={{ scale: 1.05, x: -5 }}
           whileTap={{ scale: 0.95 }}
         >
@@ -252,7 +250,7 @@ function FlashcardPage() {
           transition={{ duration: 0.5 }}
           className="mb-8"
         >
-          <h1 className="text-4xl md:text-5xl font-extrabold mb-3 bg-gradient-to-r from-red-600 to-pink-600 dark:from-red-400 dark:to-pink-400 bg-clip-text text-transparent">
+          <h1 className="flash-player-title mb-3">
             {title}
           </h1>
           <div className="flex items-center justify-center gap-2 text-gray-600 dark:text-gray-400">
@@ -387,7 +385,7 @@ function FlashcardPage() {
         </motion.div>
 
         {/* Navigation Buttons with Animation */}
-        <div className="flex justify-center items-center gap-4 pb-10">
+        <div className="flash-player-nav pb-6">
           <motion.button
             onClick={prevCard}
             disabled={currentIndex === 0}
@@ -404,13 +402,13 @@ function FlashcardPage() {
 
           {/* Progress indicator */}
           <div className="flex flex-col items-center gap-2">
-            <div className="flex gap-1">
+            <div className="flash-player-dots">
               {items.map((_, idx) => (
                 <motion.div
                   key={idx}
                   className={`h-2 rounded-full transition-all ${
                     idx === currentIndex 
-                      ? 'w-8 bg-red-600 dark:bg-red-500' 
+                      ? 'w-8 flashcard-dot-current'
                       : 'w-2 bg-gray-300 dark:bg-gray-600'
                   }`}
                   initial={{ scale: 0 }}
@@ -427,7 +425,7 @@ function FlashcardPage() {
           <motion.button
             onClick={nextCard}
             disabled={currentIndex === items.length - 1}
-            className="px-8 py-4 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-xl text-lg font-semibold shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="study-primary px-8 py-4 rounded-xl text-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             whileHover={{ scale: currentIndex === items.length - 1 ? 1 : 1.05, x: 5 }}
             whileTap={{ scale: currentIndex === items.length - 1 ? 1 : 0.95 }}
             transition={{ type: "spring", stiffness: 400, damping: 17 }}

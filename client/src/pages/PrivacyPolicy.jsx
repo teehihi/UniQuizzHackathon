@@ -6,12 +6,12 @@ export default function PrivacyPolicy() {
     <div className="min-h-screen bg-[#fff7f0] dark:bg-gray-900">
       <Header />
       
-      <main className="max-w-4xl mx-auto px-4 py-8 mt-20">
+      <main className="legal-main">
         <h1 className="text-4xl font-bold text-gray-800 dark:text-gray-100 mb-8">
           Chính Sách Bảo Mật
         </h1>
         
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 space-y-6">
+        <div className="study-panel space-y-6">
           <section>
             <h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-100 mb-3">
               1. Thông Tin Chúng Tôi Thu Thập

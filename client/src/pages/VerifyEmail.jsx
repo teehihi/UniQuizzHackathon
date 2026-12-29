@@ -169,15 +169,15 @@ export default function VerifyEmail() {
     <div className="min-h-screen bg-[#fff7f0] dark:bg-gray-900">
       <Header />
 
-      <main className="flex items-center justify-center px-4 py-12 mt-20">
+      <main className="recovery-shell">
         <div className="w-full max-w-md">
           {/* Card */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8">
+          <div className="recovery-card">
             {/* Icon */}
             <div className="flex justify-center mb-6">
-              <div className="w-20 h-20 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center">
+              <div className="recovery-icon">
                 <svg
-                  className="w-10 h-10 text-red-600 dark:text-red-400"
+                  className="w-7 h-7 study-accent"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -215,6 +215,7 @@ export default function VerifyEmail() {
                     type="text"
                     inputMode="numeric"
                     maxLength={1}
+                    aria-label={`Mã xác thực, số ${index+1}`}
                     value={digit}
                     onChange={(e) => handleChange(index, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(index, e)}
@@ -245,7 +246,7 @@ export default function VerifyEmail() {
             <button
               onClick={handleVerify}
               disabled={isVerifying || otp.join("").length !== 6}
-              className="w-full py-3 bg-red-600 dark:bg-red-500 text-white rounded-lg font-semibold hover:bg-red-700 dark:hover:bg-red-600 transition disabled:opacity-50 disabled:cursor-not-allowed mb-4"
+              className="study-primary w-full py-3 rounded-xl font-semibold transition mb-4"
             >
               {isVerifying ? (
                 <span className="flex items-center justify-center gap-2">
@@ -265,7 +266,7 @@ export default function VerifyEmail() {
               <button
                 onClick={handleResend}
                 disabled={!canResend || isResending}
-                className="text-red-600 dark:text-red-400 font-semibold hover:underline disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
+                className="study-accent font-semibold hover:underline disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
               >
                 {isResending ? "Đang gửi..." : "Gửi lại mã"}
               </button>

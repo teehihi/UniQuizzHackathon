@@ -57,7 +57,7 @@ const SearchDemo = () => {
       
       <div className="space-y-6">
         {/* Search Input */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-lg">
+        <div className="study-panel p-6">
           <h3 className="text-lg font-semibold mb-4 text-gray-700 dark:text-gray-300">
             Search Input with Autocomplete
           </h3>
@@ -73,7 +73,7 @@ const SearchDemo = () => {
         </div>
 
         {/* Highlighting Demo */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-lg">
+        <div className="study-panel p-6">
           <h3 className="text-lg font-semibold mb-4 text-gray-700 dark:text-gray-300">
             Text Highlighting Demo
           </h3>
@@ -93,7 +93,7 @@ const SearchDemo = () => {
         </div>
 
         {/* Current State */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-lg">
+        <div className="study-panel p-6">
           <h3 className="text-lg font-semibold mb-4 text-gray-700 dark:text-gray-300">
             Current Search State
           </h3>

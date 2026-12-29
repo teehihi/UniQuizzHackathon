@@ -300,7 +300,7 @@ export default function EditQuiz() {
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900 transition-colors">
       <Header />
 
-      <main className="grow container mx-auto px-4 py-8 max-w-5xl">
+      <main className="grow edit-studio-main">
         {/* Loading state */}
         {isLoading && (
           <div className="py-24 text-center space-y-4">
@@ -319,7 +319,7 @@ export default function EditQuiz() {
             <p className="text-sm text-gray-600 dark:text-gray-400">{error}</p>
             <button
               onClick={() => navigate("/myquizzes")}
-              className="px-6 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm transition cursor-pointer"
+              className="study-primary px-6 py-2.5 rounded-xl font-semibold text-sm transition cursor-pointer"
             >
               Về danh sách Quiz
             </button>
@@ -334,7 +334,7 @@ export default function EditQuiz() {
             className="space-y-6"
           >
             {/* Header Info Banner */}
-            <div className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm p-6 sm:p-8 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="study-panel p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="space-y-3 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
@@ -468,7 +468,7 @@ export default function EditQuiz() {
             )}
 
             {/* Question Navigation Strip */}
-            <div className="bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm p-4 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm flex items-center gap-2 overflow-x-auto">
+            <div className="study-panel p-4 flex items-center gap-2 overflow-x-auto">
               <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider shrink-0 mr-2">
                 Các câu:
               </span>
@@ -485,7 +485,7 @@ export default function EditQuiz() {
                       onClick={() => scrollToQuestion(idx)}
                       className={`w-9 h-9 rounded-xl font-bold text-xs flex items-center justify-center transition shrink-0 cursor-pointer ${
                         activeQuestionIndex === idx
-                          ? "bg-red-600 text-white shadow-md shadow-red-600/30 ring-2 ring-red-400"
+                          ? "study-primary shadow-md"
                           : isValid
                           ? "bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300 border border-green-300 dark:border-green-800 hover:bg-green-100"
                           : "bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-300 border border-red-300 dark:border-red-800 hover:bg-red-100"
@@ -524,12 +524,12 @@ export default function EditQuiz() {
                   <div
                     key={q.id || qIndex}
                     ref={(el) => (questionRefs.current[qIndex] = el)}
-                    className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm p-6 sm:p-8 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-700 transition hover:border-gray-300 dark:hover:border-gray-600"
+                    className="study-panel p-5 sm:p-7 transition"
                   >
                     {/* Header của từng câu */}
                     <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100 dark:border-gray-700 mb-5">
                       <div className="flex items-center gap-3">
-                        <span className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-extrabold text-sm shadow-sm">
+                        <span className="study-primary px-3.5 py-1.5 rounded-xl font-extrabold text-sm">
                           Câu {qIndex + 1 < 10 ? `0${qIndex + 1}` : qIndex + 1}
                         </span>
 
@@ -602,7 +602,7 @@ export default function EditQuiz() {
                           return (
                             <div
                               key={optIndex}
-                              className={`flex items-center gap-3 p-3.5 sm:p-4 rounded-xl border transition-all ${
+                              className={`editor-question-row flex items-center gap-3 p-3.5 sm:p-4 rounded-xl border transition-all ${
                                 isCorrect
                                   ? "bg-green-50/80 dark:bg-green-950/40 border-green-500 ring-2 ring-green-500/20 shadow-sm"
                                   : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600"
@@ -638,7 +638,7 @@ export default function EditQuiz() {
                               </div>
 
                               {/* Badge / Button đáp án */}
-                              <div className="shrink-0 flex items-center gap-2">
+                              <div className="editor-option-actions shrink-0 flex items-center gap-2">
                                 {isCorrect ? (
                                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-green-600 text-white text-xs font-bold shadow-sm">
                                     <FontAwesomeIcon icon={faCheck} />
@@ -702,7 +702,7 @@ export default function EditQuiz() {
             </div>
 
             {/* STICKY BOTTOM BAR */}
-            <div className="sticky bottom-6 z-40 bg-white/95 dark:bg-gray-800/95 backdrop-blur-xl p-4 sm:p-5 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="study-panel sticky bottom-6 z-40 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3 text-sm">
                 <span className="font-bold text-gray-900 dark:text-white">
                   Tổng: {questions.length} câu hỏi
@@ -729,7 +729,7 @@ export default function EditQuiz() {
                   type="button"
                   onClick={handleSaveQuiz}
                   disabled={isSaving}
-                  className="flex-1 sm:flex-none px-8 py-3 rounded-xl font-bold text-white bg-gradient-to-r from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700 shadow-lg transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-none px-8 py-3 rounded-xl font-bold study-primary transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {isSaving ? (
                     <>

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import StudyBanner from "../components/StudyBanner";
 import Header from "../components/Header.jsx"; 
 import Footer from "../components/Footer.jsx"; 
 import { getAuthToken } from '../utils/auth.js';
@@ -156,7 +157,6 @@ function VocabularyPage() {
         return (
             <div className="min-h-screen bg-[#fff7f0] flex flex-col">
                 <Header />
-                <div className="h-20 sm:h-24"></div> 
                 <div className="grow text-center p-8 text-xl">Đang tải danh sách chủ đề...</div>
                 <Footer />
             </div>
@@ -165,29 +165,25 @@ function VocabularyPage() {
 
     return (
         <div className="min-h-screen bg-[#fff7f0] relative flex flex-col">
-            <FallingBlossoms />
+            <FallingBlossoms ambient />
             <Header />
-            <div className="h-20 sm:h-24"></div> 
-            
-            <main className="grow max-w-4xl mx-auto px-4 relative z-10 w-full"> 
-                <h1 className="text-3xl font-bold pt-8 mb-6 text-red-700">Chọn Chủ Đề Học Từ Vựng</h1>
+            <main className="grow study-tools-main relative z-10">
+                <StudyBanner label="FLASHCARD STUDIO" title="Học từ vựng" highlight="theo chủ đề." description="Tạo chủ đề mới bằng AI hoặc chọn bộ từ vựng có sẵn để luyện tập theo nhịp của mình." illustration="flashcard" link="/flashcard-hub" linkLabel="Về Flashcard Hub" />
                 
                 {/* Form Tạo Chủ Đề Mới */}
-                <form onSubmit={handleGenerate} className="mb-8 p-4 bg-gray-100 rounded-lg shadow-md">
-                    <h2 className="text-xl font-semibold mb-3">Tạo Chủ Đề Mới</h2>
+                <form onSubmit={handleGenerate} className="study-panel p-5 sm:p-6 mb-6">
+                    <div className="study-section-label">TẠO BẰNG AI</div><h2 className="study-tool-head mb-3">Tạo chủ đề mới</h2>
                     <input
                         type="text"
                         value={newTopicTitle}
                         onChange={(e) => setNewTopicTitle(e.target.value)}
-                        placeholder="Nhập tên chủ đề bạn muốn học..."
+                        placeholder="Nhập tên chủ đề bạn muốn học..." aria-label="Tên chủ đề"
                         className="w-full p-4 border border-gray-300 rounded-lg mb-3"
                         required
                     />
                     <button
                         type="submit"
-                        className={`w-full py-4 rounded-lg text-white font-bold transition duration-200 ${
-                            isGenerating ? 'bg-gray-400 cursor-not-allowed' : 'bg-red-600 hover:bg-red-700'
-                        }`}
+                        className="study-primary w-full py-3 rounded-xl font-bold transition"
                         disabled={isGenerating}
                     >
                         {isGenerating ? 'Đang tạo (vui lòng chờ 10-20s)...' : 'Tạo Chủ Đề Từ Vựng Ngay'}
@@ -195,17 +191,13 @@ function VocabularyPage() {
                 </form>
 
                 {/* Danh sách Chủ Đề */}
-                <h2 className="text-2xl font-semibold mb-4 text-gray-800">Danh Sách Chủ Đề Hiện Có ({topics.length})</h2>
+                <div className="study-section-label">KHÁM PHÁ CHỦ ĐỀ</div><h2 className="study-tool-head mb-4">Danh sách chủ đề hiện có ({topics.length})</h2>
                 <div className="space-y-2 pb-10">
                     {topics.map((topic, index) => (
                         <div 
                             key={topic._id} 
                             // ⭐️ SỬA: Dùng index để tạo màu xen kẽ và border xanh cho System Topic ⭐️
-                            className={`p-4 rounded-lg shadow-sm cursor-pointer transition duration-200 
-                                ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'} 
-                                ${topic.isSystem ? 'border-l-4 border-green-500' : 'border-l-4 border-white'}
-                                hover:shadow-md
-                            `}
+                            className="study-list-card cursor-pointer transition" data-system={Boolean(topic.isSystem)}
                             onClick={() => navigate(`/topic-details/${topic._id}`)}
                         >
                             <h3 className="text-xl font-bold text-gray-700">{topic.title}</h3>

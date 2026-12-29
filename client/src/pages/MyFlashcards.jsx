@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
+import StudyBanner from "../components/StudyBanner";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import FlashcardCard from "../components/FlashcardCard";
@@ -101,21 +102,9 @@ export default function MyFlashcards() {
     <div className="min-h-screen bg-gradient-to-br from-red-50 via-orange-50 to-yellow-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 flex flex-col">
       <Header />
 
-      <main className="grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 mt-20">
-        {/* Header Section */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-8"
-        >
-          <h1 className="text-4xl font-extrabold text-gray-900 dark:text-gray-100 mb-2">
-            Flashcard Sets của tôi
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">
-            Quản lý và ôn tập các bộ flashcard của bạn
-          </p>
-        </motion.div>
-
+      <main className="grow collection-main">
+        <StudyBanner label="THƯ VIỆN CỦA BẠN" title="Flashcard của tôi." highlight="Ôn mỗi ngày!" description="Quản lý, chia sẻ và ôn lại các bộ flashcard bạn đã tạo." illustration="flashcard" link="/create-flashcard" linkLabel="Tạo flashcard mới" />
+        {!isLoading && !error && flashcardSets.length>0 && <p className="collection-results-count">{flashcardSets.length} bộ flashcard của bạn</p>}
         {/* Loading State */}
         {isLoading && (
           <div className="flex justify-center items-center py-20">
@@ -136,7 +125,7 @@ export default function MyFlashcards() {
             </div>
             <Link
               to="/create-flashcard"
-              className="inline-block px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-all duration-300 ease-in-out shadow-md hover:shadow-lg transform hover:scale-105"
+              className="study-primary inline-block px-6 py-3 rounded-lg transition"
             >
               Tạo flashcard set mới
             </Link>
@@ -148,18 +137,18 @@ export default function MyFlashcards() {
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="text-center py-20 bg-white dark:bg-gray-800 rounded-2xl shadow-lg"
+            className="study-empty"
           >
-            <div className="text-6xl mb-4">📚</div>
+            <img src="/landing/flashcard.svg" alt=""/>
             <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-2">
-              Chưa có flashcard set nào
+              Chưa có bộ flashcard nào
             </h2>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Hãy tạo flashcard set đầu tiên của bạn!
+              Hãy tạo bộ flashcard đầu tiên của bạn!
             </p>
             <Link
               to="/create-flashcard"
-              className="inline-block px-8 py-4 bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold rounded-xl hover:from-red-700 hover:to-orange-700 transition-all duration-300 ease-in-out shadow-lg hover:shadow-xl transform hover:scale-105"
+              className="study-primary inline-block px-6 py-3 rounded-xl font-semibold transition"
             >
               Tạo flashcard set mới ngay
             </Link>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import StudyBanner from "../components/StudyBanner";
 import Header from "../components/Header.jsx"; 
 import Footer from "../components/Footer.jsx"; 
 import api from '../api.js'; 
@@ -241,23 +242,21 @@ function CreateFlashcardPage() {
     return (
         <div className="min-h-screen bg-[#fff7f0] relative flex flex-col">
             <Header />
-            <div className="h-20 sm:h-24"></div> 
-            
-            <main className="grow max-w-4xl mx-auto px-4 pt-8 relative z-10 w-full"> 
+            <main className="grow study-tools-main relative z-10">
+                <StudyBanner label="FLASHCARD STUDIO" title="Tạo flashcard" highlight="từ tài liệu." description="Tải file DOCX và chuyển nội dung thành các cặp mặt trước – mặt sau để ôn tập." illustration="flashcard" link="/my-flashcards" linkLabel="Flashcard của tôi" />
                 <button 
                     onClick={() => navigate('/flashcard-hub')} 
-                    className="mb-6 text-red-600 border border-red-300 bg-red-50 hover:bg-red-100 
-                               px-4 py-2 rounded-full font-semibold transition duration-200 shadow-sm"
+                    className="study-back mb-4 px-4 py-2 transition"
                 >
                     ← Trở về Hub Flashcard
                 </button>
                 
                 {/* FORM TẠO (Giữ nguyên) */}
-                <div className=" w-full mx-auto p-8 bg-white rounded-2xl shadow-lg mb-8 border-t-4 border-red-700">
-                    <h1 className="text-3xl font-bold mb-6 text-red-700">Tạo Flashcards từ Tài liệu</h1>
-                    <section className="p-6  rounded-xl mb-12">
+                <div className="study-panel w-full mx-auto p-5 sm:p-7 mb-6">
+                    <div className="study-section-label">TÀI LIỆU NGUỒN</div><h2 className="study-tool-head mb-4">Tải file &amp; tạo thẻ</h2>
+                    <section className="rounded-xl">
                          <p className="text-gray-700 mb-4">
-                            Tải file .docx tài liệu học tập của bạn. AI sẽ đọc và tự động tạo các cặp **Front/Back** Flashcards.
+                            Tải tài liệu .docx để AI tự động tạo các cặp Front/Back Flashcards.
                         </p>
                         <form onSubmit={handleFlashcardUpload}>
                             <label htmlFor="flashcard-title" className="font-semibold text-gray-700 mb-1 block">Tiêu đề bộ Flashcard</label>
@@ -340,9 +339,7 @@ function CreateFlashcardPage() {
                     
                             <button
                                 type="submit"
-                                className={`w-full py-3 rounded-lg text-white font-bold transition duration-200 ${
-                                    isGenerating ? 'bg-gray-400 cursor-not-allowed' : 'bg-red-600 hover:bg-red-700'
-                                }`}
+                                className="study-primary w-full py-3 rounded-xl font-bold transition"
                                 disabled={isGenerating}
                             >
                                 {isGenerating ? 'Đang gọi AI tạo Flashcards...' : 'Tạo Flashcards từ File Ngay'}
@@ -352,8 +349,7 @@ function CreateFlashcardPage() {
                 </div>
                 
                 {/* ⭐️ SECTION: DANH SÁCH FLASHCARD ĐÃ TẠO ⭐️ */}
-                <section className="mb-20">
-                    {/* ... */}
+                <section className="mb-8"><div className="study-section-label">TÀI LIỆU ĐÃ XỬ LÝ</div><h2 className="study-tool-head mb-4">Các bộ flashcard đã tạo</h2>
                     {isLoadingSets ? (
                         <p className="text-gray-600">Đang tải danh sách...</p>
                     ) : flashcardSets.length === 0 ? (
@@ -363,10 +359,7 @@ function CreateFlashcardPage() {
                             {flashcardSets.map((set, index) => (
                                 <div 
                                     key={set._id} 
-                                    className={`p-4 rounded-lg shadow-sm cursor-pointer transition duration-200 
-                                        ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}
-                                        border-l-4 border-red-400 hover:shadow-md
-                                    `}
+                                    className="study-list-card cursor-pointer transition"
                                     // ⭐️ SỬA ĐỔI: Chuyển đến TopicDetailsPage với ID của SET ⭐️
                                     onClick={() => navigate(`/topic-details/${set._id}`)}
                                 >

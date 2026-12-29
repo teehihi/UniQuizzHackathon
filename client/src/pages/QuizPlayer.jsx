@@ -14,7 +14,8 @@ const wrongSound = new Audio('/wrong.mp3');
 const winSound = new Audio('/winsound.mp3');
 
 export default function QuizPlayer() {
-  const { quizId } = useParams();
+  const { quizId: routeQuizId, id: publicQuizId } = useParams();
+  const quizId = routeQuizId || publicQuizId;
   const navigate = useNavigate();
 
   const [quiz, setQuiz] = useState(null);
@@ -252,7 +253,7 @@ export default function QuizPlayer() {
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="text-center bg-white dark:bg-gray-800 p-8 rounded-xl shadow-lg max-w-md"
+          className="study-panel text-center p-8 max-w-md"
         >
           <div className="text-6xl mb-4">😕</div>
           <div className="text-xl font-semibold text-red-700 dark:text-red-400 mb-4">
@@ -260,7 +261,7 @@ export default function QuizPlayer() {
           </div>
           <button
             onClick={() => navigate("/myquizzes")}
-            className="px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-all duration-300 ease-in-out shadow-md hover:shadow-lg transform hover:scale-105"
+            className="study-primary px-6 py-3 rounded-xl transition"
           >
             Quay về "Quiz của tôi"
           </button>
@@ -283,7 +284,7 @@ export default function QuizPlayer() {
             initial={{ opacity: 0, scale: 0.8, y: 50 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.6, type: "spring" }}
-            className="bg-white dark:bg-gray-800 p-8 md:p-12 rounded-2xl shadow-2xl text-center max-w-lg w-full border-2 border-red-100 dark:border-red-900"
+            className="study-panel p-8 md:p-12 text-center max-w-lg w-full"
           >
             <motion.div
               initial={{ scale: 0 }}
@@ -307,7 +308,7 @@ export default function QuizPlayer() {
               <p className="text-xl text-gray-700 dark:text-gray-300 mb-2">
                 Điểm của bạn:
               </p>
-              <div className="text-6xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-red-600 to-orange-600 dark:from-red-400 dark:to-orange-400">
+              <div className="text-6xl font-extrabold solo-result-score">
                 {score} / {quiz.questions.length}
               </div>
             </motion.div>
@@ -346,8 +347,8 @@ export default function QuizPlayer() {
                 />
                 <defs>
                   <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#dc2626" />
-                    <stop offset="100%" stopColor="#f97316" />
+                    <stop offset="0%" stopColor="#4242c2" />
+                    <stop offset="100%" stopColor="#888bf2" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -373,7 +374,7 @@ export default function QuizPlayer() {
                 onClick={() => window.location.reload()}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                className="w-full bg-gradient-to-r from-red-600 to-orange-600 text-white py-4 rounded-xl font-semibold hover:from-red-700 hover:to-orange-700 transition shadow-lg hover:shadow-xl"
+                className="study-primary w-full py-4 rounded-xl font-semibold transition"
               >
                 Làm lại Quiz
               </motion.button>
@@ -388,7 +389,7 @@ export default function QuizPlayer() {
                 }}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                className="w-full bg-white dark:bg-gray-700 text-red-600 dark:text-red-400 py-4 rounded-xl font-semibold border-2 border-red-600 dark:border-red-400 hover:bg-red-50 dark:hover:bg-gray-600 transition shadow-md"
+                className="w-full study-accent-soft py-4 rounded-xl font-semibold border transition"
               >
                 Quay về "Quiz của tôi"
               </motion.button>
@@ -406,11 +407,11 @@ export default function QuizPlayer() {
       <Confetti trigger={showConfetti} />
       <div className="min-h-screen bg-gradient-to-br from-red-50 via-orange-50 to-yellow-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900">
         {/* Header */}
-        <header className="p-4 bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm shadow-sm border-b border-red-100 dark:border-gray-700 sticky top-0 z-40">
+        <header className="solo-quiz-header backdrop-blur-sm border-b sticky top-0 z-40">
           <div className="max-w-4xl mx-auto">
             <div className="flex justify-between items-center mb-3">
               <div>
-                <h1 className="text-2xl font-bold text-red-700 dark:text-red-400">{quiz.title}</h1>
+                <h1 className="font-bold">{quiz.title}</h1>
               </div>
               <div className="flex items-center gap-6">
                 <CircularTimer
@@ -445,7 +446,7 @@ export default function QuizPlayer() {
               </span>
               <div className="relative flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
                 <motion.div
-                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-red-600 via-orange-500 to-yellow-500 rounded-full"
+                  className="absolute inset-y-0 left-0 solo-quiz-progress rounded-full"
                   initial={{ width: 0 }}
                   animate={{ width: `${((currentQuestionIndex + 1) / quiz.questions.length) * 100}%` }}
                   transition={{ duration: 0.6, ease: "easeOut" }}
@@ -453,7 +454,7 @@ export default function QuizPlayer() {
                   <div className="absolute inset-0 bg-white/20 animate-pulse"></div>
                 </motion.div>
               </div>
-              <span className="text-xs font-bold text-red-600 dark:text-red-400 whitespace-nowrap">
+              <span className="text-xs font-bold study-accent whitespace-nowrap">
                 {Math.round(((currentQuestionIndex + 1) / quiz.questions.length) * 100)}%
               </span>
             </div>
@@ -461,7 +462,7 @@ export default function QuizPlayer() {
         </header>
 
       {/* Quiz Content */}
-      <main className="max-w-4xl mx-auto p-4 md:p-8 mt-6">
+      <main className="solo-quiz-shell">
         <AnimatePresence mode="wait">
           <motion.div
             key={questionKey}
@@ -469,7 +470,7 @@ export default function QuizPlayer() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -50 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm p-6 md:p-10 rounded-2xl shadow-2xl border-2 border-red-100 dark:border-red-900"
+            className="study-panel p-6 md:p-10"
           >
           {/* Question */}
           <motion.div
@@ -479,8 +480,8 @@ export default function QuizPlayer() {
             className="mb-10"
           >
             <div className="flex items-start gap-3 mb-4">
-              <div className="w-10 h-10 bg-gradient-to-br from-red-600 to-orange-600 rounded-full flex items-center justify-center flex-shrink-0 shadow-lg">
-                <span className="text-white font-bold">?</span>
+              <div className="w-10 h-10 study-accent-soft rounded-xl flex items-center justify-center flex-shrink-0">
+                <span className="study-accent font-bold">?</span>
               </div>
               <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 dark:text-gray-100 leading-relaxed">
                 {currentQuestion.question}
@@ -505,7 +506,7 @@ export default function QuizPlayer() {
                   transition={{ delay: index * 0.05, duration: 0.2 }}
                   whileHover={!isAnswered ? { scale: 1.01 } : {}}
                   whileTap={!isAnswered ? { scale: 0.99 } : {}}
-                  className={`${baseClasses} group relative overflow-hidden`}
+                  className={`${baseClasses} solo-option group relative overflow-hidden`} data-state={!isAnswered?(selectedAnswer===option?"selected":"idle"):(isCorrect?"correct":isWrong?"wrong":"inactive")}
                 >
                   {/* Animated background on correct answer */}
                   {isCorrect && (
@@ -517,7 +518,7 @@ export default function QuizPlayer() {
                     />
                   )}
                   
-                  <span className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold mr-4 shrink-0 ${iconClass} shadow-md transition-transform group-hover:scale-110`}>
+                  <span className={`solo-option-letter w-8 h-8 rounded-lg flex items-center justify-center text-white text-sm font-bold mr-4 shrink-0 ${iconClass} transition-transform group-hover:scale-110`}>
                     {String.fromCharCode(65 + index)}
                   </span>
                   <span className="grow text-left">{option}</span>
@@ -556,7 +557,7 @@ export default function QuizPlayer() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.2, duration: 0.2 }}
-            className="mt-12 flex justify-between items-center"
+            className="mt-8 flex justify-between items-center gap-3"
           >
             <div className="text-sm text-gray-600 dark:text-gray-400">
               Điểm hiện tại: <span className="font-bold text-red-600 dark:text-red-400 text-lg">{score}</span>
@@ -568,7 +569,7 @@ export default function QuizPlayer() {
                 disabled={!selectedAnswer}
                 whileHover={selectedAnswer ? { scale: 1.05 } : {}}
                 whileTap={selectedAnswer ? { scale: 0.95 } : {}}
-                className="px-10 py-4 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-bold text-lg hover:from-red-700 hover:to-orange-700 transition disabled:from-gray-400 disabled:to-gray-500 disabled:cursor-not-allowed shadow-lg hover:shadow-xl disabled:shadow-none"
+                className="solo-quiz-action study-primary rounded-xl font-bold transition"
               >
                 Kiểm tra
               </motion.button>
@@ -579,7 +580,7 @@ export default function QuizPlayer() {
                 animate={{ scale: 1 }}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                className="px-10 py-4 rounded-xl bg-gradient-to-r from-green-600 to-emerald-600 text-white font-bold text-lg hover:from-green-700 hover:to-emerald-700 transition shadow-lg hover:shadow-xl flex items-center gap-2"
+                className="solo-quiz-action rounded-xl bg-green-600 text-white font-bold hover:bg-green-700 transition flex items-center gap-2"
               >
                 {currentQuestionIndex < quiz.questions.length - 1 ? (
                   <>

@@ -229,7 +229,7 @@ const RAGDocuments = ({ userId }) => {
   // Show login message if not authenticated
   if (!isAuthenticated()) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
+      <div className="study-empty p-4">
         <div className="max-w-4xl mx-auto">
           <div className="text-center py-20">
             <FontAwesomeIcon icon={faLock} className="text-6xl text-gray-400 dark:text-gray-500 mb-4" />
@@ -255,16 +255,16 @@ const RAGDocuments = ({ userId }) => {
     <div>
       {/* Header */}
       <div className="mb-6 sm:mb-8">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800 dark:text-white mb-2">
-          Thư viện tài liệu RAG
-        </h1>
+        <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-2">
+          Tài liệu RAG đã lưu
+        </h2>
         <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300">
           Quản lý tài liệu để tăng cường AI với RAG (Retrieval-Augmented Generation)
         </p>
       </div>
 
       {/* Enhanced Search & Filter */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-4 sm:p-6 mb-6 border border-gray-200 dark:border-gray-700">
+      <div className="study-panel p-4 sm:p-6 mb-6">
         <EnhancedSearchInput
           value={searchQuery}
           onChange={setSearchQuery}
@@ -312,7 +312,7 @@ const RAGDocuments = ({ userId }) => {
               key={doc._id}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-white dark:bg-gray-800 rounded-xl shadow-lg hover:shadow-xl 
+              className="study-panel hover:shadow-xl
                        border border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600
                        transition-all duration-300 overflow-hidden"
             >

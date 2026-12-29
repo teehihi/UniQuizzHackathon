@@ -30,11 +30,12 @@ export default function ForgotPassword() {
     <div className="min-h-screen bg-[#fff7f0] dark:bg-gray-900 flex flex-col">
       <Header />
       
-      <div className="grow flex items-center justify-center py-12">
-        <div className="bg-white dark:bg-gray-800 p-8 rounded-xl shadow-lg max-w-md w-full m-4">
+      <div className="grow recovery-shell">
+        <div className="recovery-card">
           {!emailSent ? (
             <>
-              <h2 className="text-3xl font-bold text-center text-red-600 dark:text-red-400 mb-2">
+              <div className="recovery-icon"><svg width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3 7 9 6 9-6"/></svg></div>
+              <h2 className="text-3xl font-bold text-center mb-2">
                 Quên mật khẩu?
               </h2>
               <p className="text-center text-gray-600 dark:text-gray-400 mb-6">
@@ -60,7 +61,7 @@ export default function ForgotPassword() {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full bg-red-600 dark:bg-red-500 text-white py-3 rounded-lg font-semibold hover:bg-red-700 dark:hover:bg-red-600 transition disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="study-primary w-full py-3 rounded-xl font-semibold transition flex items-center justify-center gap-2"
                 >
                   {isLoading ? (
                     <>

@@ -55,10 +55,9 @@ export default function QuizCard({ quiz, onDelete, onPublicToggle }) {
   return (
     <Link 
       to={`/quiz/${quiz.id}`}
-      className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-red-50 dark:border-gray-700 overflow-visible flex flex-col hover:shadow-xl transition-all hover:scale-105 relative group"
+      className="collection-card overflow-visible flex flex-col relative group"
     >
-      {/* Ảnh bìa (tùy chọn, bạn có thể thêm sau) */}
-      {/* <img src="/quiz-placeholder.jpg" alt="Quiz cover" className="h-40 w-full object-cover" /> */}
+      <div className="collection-cover" data-kind="quiz"><b>QUIZ {quiz.courseCode && `· ${quiz.courseCode}`}</b><img src="/landing/quiz.svg" alt="" /></div>
       
       <div className="p-5 flex flex-col grow">
         <div className="flex items-start justify-between mb-2">
@@ -70,7 +69,7 @@ export default function QuizCard({ quiz, onDelete, onPublicToggle }) {
           </div>
         </div>
         
-        <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
+        <p className="collection-meta mb-2">
           {quiz.questionCount} câu hỏi
         </p>
 
@@ -106,7 +105,7 @@ export default function QuizCard({ quiz, onDelete, onPublicToggle }) {
 
         {/* Đẩy các nút xuống dưới cùng */}
         <div className="mt-auto flex gap-2">
-          <div className="flex-1 px-4 py-2 rounded-lg bg-red-600 dark:bg-red-500 text-white font-semibold text-center group-hover:bg-red-700 dark:group-hover:bg-red-600 transition flex items-center justify-center text-sm">
+          <div className="collection-action flex-1 px-4 py-2 font-semibold text-center transition flex items-center justify-center text-sm">
             Làm ngay
           </div>
           <button
