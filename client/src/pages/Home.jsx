@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import Header from "../components/Header.jsx";
-import { isAuthenticated } from "../utils/auth.js";
+import FAQItem from "../components/FAQItem.jsx";
+import Footer from "../components/Footer.jsx";
+import { motion, useReducedMotion } from "framer-motion";
 import "./Home.css";
 
 const modes = [
@@ -123,8 +125,35 @@ function QuizIllustration() {
   );
 }
 
+const legacyFaqs = [
+  { question: "UniQuizz có miễn phí không?", answer: "UniQuizz hỗ trợ sinh viên học tập và tạo quiz miễn phí." },
+  { question: "File của tôi có được bảo mật không?", answer: "Bạn có thể xem chính sách bảo mật để biết cách dữ liệu tài khoản và tài liệu được xử lý, bao gồm việc lưu tài liệu khi bật Lưu vào RAG." },
+  { question: "UniQuizz tạo câu hỏi bằng cách nào?", answer: "Hệ thống AI phân tích tài liệu và tạo câu hỏi theo dạng bạn chọn." },
+  { question: "Tôi có thể chỉnh sửa câu hỏi sau khi tạo không?", answer: "Hoàn toàn được. Bạn có thể kiểm duyệt và tùy chỉnh câu hỏi, đáp án trước khi lưu hoặc chỉnh sửa quiz đã có." },
+  { question: "UniQuizz hỗ trợ định dạng nào?", answer: "Hỗ trợ PDF, DOCX, PPTX, văn bản, URL và YouTube khi tạo quiz." },
+  { question: "Có giới hạn dung lượng file không?", answer: "Hệ thống hiện cho phép tối đa 10MB khi tải tài liệu tạo quiz." },
+];
+const legacyFade = { hidden: { opacity: 0, y: 26 }, visible: { opacity: 1, y: 0, transition: { duration: 0.5 } } };
+
+function LegacyBottom() {
+  const reduceMotion = useReducedMotion();
+  return (
+    <div className="uq-legacy-bottom bg-white dark:bg-gray-900">
+      <motion.section className="px-8 pt-10 pb-10 relative z-10 bg-white dark:bg-gray-900"
+        variants={legacyFade} initial={reduceMotion ? false : "hidden"} whileInView="visible" viewport={{ once: true, amount: 0.2 }}>
+        <div className="max-w-6xl mx-auto">
+          <h2 className="text-2xl font-bold text-center text-gray-800 dark:text-gray-100">Câu hỏi thường gặp</h2>
+          <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-y-8 gap-x-12">
+            {legacyFaqs.map((faq) => <FAQItem key={faq.question} {...faq} />)}
+          </div>
+        </div>
+      </motion.section>
+      <Footer />
+    </div>
+  );
+}
+
 export default function Home() {
-  const [isLoggedIn, setIsLoggedIn] = useState(() => isAuthenticated());
   const landingRef = useRef(null);
   useEffect(() => {
     if (!landingRef.current || !("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -138,17 +167,10 @@ export default function Home() {
     landingRef.current.querySelectorAll("[data-reveal]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    const update = () => setIsLoggedIn(isAuthenticated());
-    window.addEventListener("storage", update);
-    window.addEventListener("userUpdate", update);
-    return () => {
-      window.removeEventListener("storage", update);
-      window.removeEventListener("userUpdate", update);
-    };
-  }, []);
+
 
   return (
+    <>
     <div className="uq-landing" ref={landingRef}>
       <Header landing />
       <main>
@@ -214,24 +236,9 @@ export default function Home() {
             </article>
           </div>
         </section>
-        <section className="landing-faq" aria-labelledby="faq-heading" data-reveal>
-          <h2 id="faq-heading">Câu hỏi thường gặp</h2>
-          <details><summary>UniQuizz hỗ trợ các nguồn nào khi tạo quiz?</summary><p>File PDF, DOCX, PPTX (tối đa 10 MB), URL, YouTube, văn bản hoặc tự soạn thủ công.</p></details>
-          <details><summary>Tôi có thể chỉnh sửa câu hỏi sau khi tạo không?</summary><p>Có. Bạn có thể kiểm duyệt câu hỏi và đáp án trước khi lưu, sau đó chỉnh sửa quiz trong danh sách của mình.</p></details>
-          <details><summary>Tôi có thể chơi cùng bạn bè không?</summary><p>Có. Hãy tạo phòng từ một bộ quiz hoặc nhập mã phòng để tham gia.</p></details>
-          <details><summary>Dữ liệu học tập của tôi được xử lý như thế nào?</summary><p> Xem <Link to="/privacy" className="underline">chính sách bảo mật</Link> để biết thêm về dữ liệu tài khoản và tài liệu.</p></details>
-        </section>
       </main>
-      <footer className="landing-footer">
-        <div className="landing-footer-brand"><img src="/logo.png" alt="UniQuizz Logo" /><div><strong>UniQuizz × Đom Đóm 71</strong><span>© {new Date().getFullYear()} UniQuizz · Học nhanh, nhớ lâu.</span></div></div>
-        <nav aria-label="Liên kết cuối trang">
-          <Link to={isLoggedIn ? "/dashboard" : "/register"}>{isLoggedIn ? "Dashboard" : "Bắt đầu miễn phí"}</Link>
-          <Link to="/myquizzes">Quiz của tôi</Link>
-          <Link to="/terms">Điều khoản</Link>
-          <Link to="/privacy">Bảo mật</Link>
-          <a href="mailto:teeforwork21@gmail.com">Liên hệ</a>
-        </nav>
-      </footer>
     </div>
+    <LegacyBottom />
+    </>
   );
 }

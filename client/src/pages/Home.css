@@ -211,3 +211,8 @@
   .uq-landing .hero-copy .eyebrow,.uq-landing .hero-copy h1,.uq-landing .hero-copy p,.uq-landing .hero-actions,.uq-landing .helper,.uq-landing .stage,.uq-landing .hero .mascot,.uq-landing .flash-word,.uq-landing .demo-live-dot,.uq-landing .demo-question,.uq-landing [data-reveal][data-revealed="true"]{animation:none!important;translate:none!important;rotate:none!important}
   .uq-landing .card:hover .visual img,.uq-landing .hero .flash:hover{transform:none!important}
 }
+
+/* Preserve the previous FAQ and shared footer below the redesigned landing. */
+.uq-legacy-bottom{min-width:0}
+.uq-legacy-bottom > footer{margin-top:0}
+.uq-landing:has(+ .uq-legacy-bottom){min-height:0}
