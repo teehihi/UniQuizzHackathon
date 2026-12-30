@@ -1,7 +1,10 @@
 // client/src/pages/VocabularyPage.jsx
 
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faBookOpen, faChevronRight } from '@fortawesome/free-solid-svg-icons';
+import './VocabularyPage.css';
 import StudyBanner from "../components/StudyBanner";
 import Header from "../components/Header.jsx"; 
 import Footer from "../components/Footer.jsx"; 
@@ -190,25 +193,40 @@ function VocabularyPage() {
                     </button>
                 </form>
 
-                {/* Danh sách Chủ Đề */}
-                <div className="study-section-label">KHÁM PHÁ CHỦ ĐỀ</div><h2 className="study-tool-head mb-4">Danh sách chủ đề hiện có ({topics.length})</h2>
-                <div className="space-y-2 pb-10">
-                    {topics.map((topic, index) => (
-                        <div 
-                            key={topic._id} 
-                            // ⭐️ SỬA: Dùng index để tạo màu xen kẽ và border xanh cho System Topic ⭐️
-                            className="study-list-card cursor-pointer transition" data-system={Boolean(topic.isSystem)}
-                            onClick={() => navigate(`/topic-details/${topic._id}`)}
-                        >
-                            <h3 className="text-xl font-bold text-gray-700">{topic.title}</h3>
-                            <p className="text-sm text-gray-500">
-                                {topic.isSystem ? 'Chủ đề Hệ thống' : `Tác giả: ${topic.author || 'Bạn'}`}
-                                {' | '}
-                                {topic.words ? `${topic.words.length} từ` : 'Đang tải...'}
-                            </p>
+                <section className="vocab-library" aria-labelledby="vocab-library-heading">
+                    <div className="vocab-library-heading">
+                        <h2 id="vocab-library-heading">Danh sách chủ đề hiện có <span>{topics.length}</span></h2>
+                    </div>
+                    {topics.length ? (
+                        <div className="vocab-library-list">
+                            <div className="vocab-library-columns" aria-hidden="true">
+                                <span>Chủ đề</span><span>Số từ</span><span />
+                            </div>
+                            <ul className="vocab-library-rows">
+                                {topics.map(topic => (
+                                    <li key={topic._id}>
+                                        <Link className="vocab-library-row" to={`/topic-details/${topic._id}`}>
+                                            <div className="vocab-library-topic">
+                                                <span className="vocab-library-icon" aria-hidden="true"><FontAwesomeIcon icon={faBookOpen} /></span>
+                                                <div className="vocab-library-name">
+                                                    <h3>{topic.title}</h3>
+                                                    <p>{topic.isSystem ? 'Chủ đề hệ thống' : `Tác giả: ${topic.author || 'Bạn'}`}</p>
+                                                </div>
+                                            </div>
+                                            <span className="vocab-library-count">{Array.isArray(topic.words) ? `${topic.words.length} từ` : 'Đang tải…'}</span>
+                                            <FontAwesomeIcon className="vocab-library-arrow" icon={faChevronRight} aria-hidden="true" />
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
                         </div>
-                    ))}
-                </div>
+                    ) : (
+                        <div className="vocab-library-empty">
+                            <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" />
+                            <div><strong>Chưa có chủ đề nào</strong><p>Tạo chủ đề đầu tiên ở trên để bắt đầu học từ vựng.</p></div>
+                        </div>
+                    )}
+                </section>
             </main>
             <Footer />
             
