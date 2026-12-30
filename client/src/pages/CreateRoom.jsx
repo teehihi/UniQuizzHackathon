@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import axios from 'axios';
@@ -7,9 +7,123 @@ import Footer from '../components/Footer';
 import FallingBlossoms from '../components/FallingBlossoms';
 import './CreateRoom.css';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faTrash, faSignInAlt, faUsers, faClock, faGamepad, faTrophy, faTimes, faBolt, faSliders, faCheck, faArrowRight, faBookOpen, faUserPlus, faChevronDown } from '@fortawesome/free-solid-svg-icons';
+import { faTrash, faSignInAlt, faUsers, faClock, faGamepad, faTrophy, faTimes, faBolt, faSliders, faCheck, faArrowRight, faBookOpen, faUserPlus, faChevronDown, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5002';
+
+
+const normalizeQuizSearch = value => String(value ?? '').toLocaleLowerCase('vi')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+
+function QuizDropdown({ quizzes, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(-1);
+  const root = useRef(null);
+  const trigger = useRef(null);
+  const search = useRef(null);
+  const list = useRef(null);
+  const listId = useId();
+  const chosen = quizzes.find(quiz => quiz._id === value);
+  const visible = quizzes.filter(quiz => normalizeQuizSearch(
+    `${quiz.title} ${quiz.courseCode || ''}`
+  ).includes(normalizeQuizSearch(query.trim())));
+
+  const close = (restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) trigger.current?.focus();
+  };
+  const show = () => {
+    setQuery('');
+    setActive(Math.max(0, quizzes.findIndex(quiz => quiz._id === value)));
+    setOpen(true);
+  };
+  const select = quiz => {
+    onChange(quiz._id);
+    close(true);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const outside = event => {
+      if (!root.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    // Don't summon the software keyboard just for opening the menu on a phone.
+    if (window.matchMedia('(pointer:fine)').matches) search.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    const menu = list.current;
+    const option = menu?.children[active];
+    if (!open || !menu || !option) return;
+    const bounds = menu.getBoundingClientRect();
+    const item = option.getBoundingClientRect();
+    if (item.top < bounds.top) menu.scrollTop -= bounds.top - item.top;
+    else if (item.bottom > bounds.bottom) menu.scrollTop += item.bottom - bounds.bottom;
+  }, [open, active, query]);
+
+  const handleKeys = event => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      close(true);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) { show(); return; }
+      setActive(index => visible.length ? Math.max(0, Math.min(visible.length - 1,
+        index + (event.key === 'ArrowDown' ? 1 : -1))) : -1);
+      search.current?.focus();
+    } else if (open && event.key === 'Enter' && event.target === search.current && visible[active]) {
+      event.preventDefault();
+      select(visible[active]);
+    }
+  };
+
+  return (
+    <div ref={root} className="room-quiz-dropdown" data-open={open} onKeyDown={handleKeys}
+      onBlur={event => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) close(); }}>
+      <button ref={trigger} type="button" id="room-quiz" className="room-select-trigger"
+        aria-expanded={open} aria-controls={open ? listId : undefined} aria-haspopup="listbox"
+        disabled={!quizzes.length} onClick={() => open ? close() : show()}>
+        <span className="room-select-icon"><FontAwesomeIcon icon={faBookOpen} /></span>
+        <span className="room-select-copy">
+          <strong>{chosen?.title || 'Chọn bộ câu hỏi'}</strong>
+          <small>{chosen ? `${chosen.questions?.length || 0} câu hỏi${chosen.courseCode ? ' · ' + chosen.courseCode : ''}` : `${quizzes.length} bộ quiz của bạn`}</small>
+        </span>
+        <FontAwesomeIcon icon={faChevronDown} className="room-select-chevron" />
+      </button>
+      {open && (
+        <div className="room-quiz-menu">
+          <div className="room-quiz-search">
+            <FontAwesomeIcon icon={faMagnifyingGlass} />
+            <input ref={search} type="text" role="combobox" aria-label="Tìm bộ câu hỏi"
+              aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
+              aria-activedescendant={visible[active] ? `${listId}-${active}` : undefined}
+              placeholder="Tìm tên quiz hoặc mã môn..." value={query}
+              onChange={event => { setQuery(event.target.value); setActive(0); }} />
+            {query && <button type="button" aria-label="Xóa tìm kiếm" onClick={() => { setQuery(''); setActive(0); search.current?.focus(); }}><FontAwesomeIcon icon={faTimes} /></button>}
+          </div>
+          <div className="room-quiz-menu-label">BỘ CÂU HỎI CỦA BẠN <span>{visible.length}</span></div>
+          <div ref={list} role="listbox" id={listId} aria-label="Bộ câu hỏi" className="room-quiz-options">
+            {visible.map((quiz, index) => (
+              <div key={quiz._id} role="option" aria-selected={quiz._id === value} id={`${listId}-${index}`}
+                className="room-quiz-option" data-active={index === active}
+                onMouseEnter={() => setActive(index)} onMouseDown={event => event.preventDefault()}
+                onClick={() => select(quiz)}>
+                <span className="room-quiz-option-icon"><FontAwesomeIcon icon={faBookOpen} /></span>
+                <span className="room-select-copy"><strong>{quiz.title}</strong><small>{quiz.questions?.length || 0} câu hỏi{quiz.courseCode ? ' · ' + quiz.courseCode : ''}</small></span>
+                {quiz._id === value && <span className="room-quiz-option-check"><FontAwesomeIcon icon={faCheck} /></span>}
+              </div>
+            ))}
+          </div>
+          {!visible.length && <div className="room-quiz-no-results" role="status">Không tìm thấy bộ câu hỏi phù hợp.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function CreateRoom() {
   const navigate = useNavigate();
@@ -205,14 +319,7 @@ export default function CreateRoom() {
               <section className="room-panel room-setup">
                 <div className="room-section-heading"><span className="room-section-number">01</span><div><h2>Chọn bộ câu hỏi</h2><p>Chọn nội dung sẽ dùng trong cuộc thi.</p></div></div>
                 <label htmlFor="room-quiz" className="room-label">Chọn Quiz</label>
-                <div className="room-select-wrap">
-                  <span className="room-select-icon"><FontAwesomeIcon icon={faBookOpen} /></span>
-                  <select id="room-quiz" value={selectedQuiz} onChange={e => setSelectedQuiz(e.target.value)}>
-                    <option value="">-- Chọn quiz --</option>
-                    {quizzes.map(quiz => <option key={quiz._id} value={quiz._id}>{quiz.title} ({quiz.questions?.length || 0} câu)</option>)}
-                  </select>
-                  <FontAwesomeIcon icon={faChevronDown} className="room-select-chevron" />
-                </div>
+                <QuizDropdown quizzes={quizzes} value={selectedQuiz} onChange={setSelectedQuiz} />
                 {chosenQuiz && <div className="room-selected-note"><FontAwesomeIcon icon={faCheck} /><span>{chosenQuiz.questions?.length || 0} câu hỏi {chosenQuiz.courseCode ? '· ' + chosenQuiz.courseCode : ''} đã chọn</span></div>}
                 {quizzes.length === 0 && <div className="room-empty-quiz">Bạn chưa có bộ quiz. <button type="button" onClick={() => navigate('/create')}>Tạo quiz mới <FontAwesomeIcon icon={faArrowRight} /></button></div>}
 
