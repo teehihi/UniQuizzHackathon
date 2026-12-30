@@ -4,8 +4,10 @@ import { toast } from 'react-toastify';
 import axios from 'axios';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import FallingBlossoms from '../components/FallingBlossoms';
+import './CreateRoom.css';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faTrash, faSignInAlt, faUsers, faClock, faGamepad, faTrophy, faTimes } from '@fortawesome/free-solid-svg-icons';
+import { faTrash, faSignInAlt, faUsers, faClock, faGamepad, faTrophy, faTimes, faBolt, faSliders, faCheck, faArrowRight, faBookOpen, faUserPlus, faChevronDown } from '@fortawesome/free-solid-svg-icons';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5002';
 
@@ -164,238 +166,149 @@ export default function CreateRoom() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600 mx-auto mb-4"></div>
-          <p className="text-gray-600 dark:text-gray-400">Đang tải...</p>
-        </div>
-      </div>
-    );
-  }
+  const chosenQuiz = quizzes.find(quiz => quiz._id === selectedQuiz);
+  const validNumber = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+  const validSettings = validNumber(settings.timePerQuestion, 10, 120) &&
+    validNumber(settings.showLeaderboardEvery, 1, 20);
+  const setNumber = (key, value) => setSettings(prev => ({ ...prev, [key]: value === '' ? '' : Number(value) }));
+  const clampNumber = (key, min, max, fallback) => setSettings(prev => ({
+    ...prev, [key]: prev[key] === '' || !Number.isFinite(prev[key])
+      ? fallback : Math.min(max, Math.max(min, Math.round(prev[key])))
+  }));
+  const statusLabel = { waiting: 'Đang chờ', playing: 'Đang chơi', paused: 'Tạm dừng', finished: 'Kết thúc' };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <Header />
-
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
-        <div className="max-w-2xl mx-auto">
-          <h1 className="text-3xl font-bold text-gray-800 dark:text-white mb-8 text-center">
-            Tạo phòng thi đấu
-          </h1>
-
-          <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 space-y-6">
-            {/* Chọn Quiz */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Chọn Quiz
-              </label>
-              <select
-                value={selectedQuiz}
-                onChange={(e) => setSelectedQuiz(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-red-500 dark:bg-gray-700 dark:text-white"
-              >
-                <option value="">-- Chọn quiz --</option>
-                {quizzes.map((quiz) => (
-                  <option key={quiz._id} value={quiz._id}>
-                    {quiz.title} ({quiz.questions.length} câu)
-                  </option>
-                ))}
-              </select>
+    <div className="uq-study-screen">
+      <FallingBlossoms ambient />
+      <div className="min-h-screen uq-create-room">
+        <Header />
+        <main className="room-shell">
+          <section className="room-hero">
+            <div className="room-hero-copy">
+              <span className="room-kicker"><i /> UNIQUIZZ · MULTIPLAYER</span>
+              <h1>Tạo phòng <em>thi đấu</em></h1>
+              <p>Biến kiến thức thành một cuộc thi. Chọn bộ câu hỏi, điều chỉnh luật chơi và mời bạn bè vào phòng.</p>
+              <div className="room-hero-tags"><span><FontAwesomeIcon icon={faUsers} /> Chơi cùng bạn bè</span><span><FontAwesomeIcon icon={faTrophy} /> Xếp hạng trực tiếp</span></div>
             </div>
-
-            {/* Chế độ */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Chế độ
-              </label>
-              <div className="space-y-2">
-                <label className="flex items-center">
-                  <input
-                    type="radio"
-                    value="auto"
-                    checked={mode === 'auto'}
-                    onChange={(e) => setMode(e.target.value)}
-                    className="mr-2"
-                  />
-                  <span className="text-gray-700 dark:text-gray-300">
-                    Tự động - Câu hỏi tự động chuyển khi hết thời gian HOẶC tất cả đã trả lời
-                  </span>
-                </label>
-                <label className="flex items-center">
-                  <input
-                    type="radio"
-                    value="manual"
-                    checked={mode === 'manual'}
-                    onChange={(e) => setMode(e.target.value)}
-                    className="mr-2"
-                  />
-                  <span className="text-gray-700 dark:text-gray-300">
-                    Thủ công - Host điều khiển chuyển câu và hiển thị bảng xếp hạng
-                  </span>
-                </label>
-              </div>
+            <div className="room-hero-art" aria-hidden="true">
+              <div className="room-art-shape" />
+              <div className="room-art-ticket"><img src="/landing/battle.svg" alt="" /><b>QUIZ BATTLE</b></div>
+              <img className="room-art-mascot" src="/landing/mascot.svg" alt="" />
+              <span className="room-art-star">✦</span>
             </div>
+          </section>
 
-            {/* Thời gian mỗi câu */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Thời gian mỗi câu (giây)
-              </label>
-              <input
-                type="number"
-                min="10"
-                max="120"
-                value={settings.timePerQuestion}
-                onChange={(e) => setSettings({ ...settings, timePerQuestion: parseInt(e.target.value) })}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-red-500 dark:bg-gray-700 dark:text-white"
-              />
-            </div>
-
-            {/* Hiện bảng xếp hạng (chỉ cho auto mode) */}
-            {mode === 'auto' && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Hiện bảng xếp hạng sau mỗi (câu)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="20"
-                  value={settings.showLeaderboardEvery}
-                  onChange={(e) => setSettings({ ...settings, showLeaderboardEvery: parseInt(e.target.value) })}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-red-500 dark:bg-gray-700 dark:text-white"
-                />
-              </div>
-            )}
-
-            {/* Cho phép tham gia muộn */}
-            <div>
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  checked={settings.allowLateJoin}
-                  onChange={(e) => setSettings({ ...settings, allowLateJoin: e.target.checked })}
-                  className="mr-2"
-                />
-                <span className="text-gray-700 dark:text-gray-300">
-                  Cho phép người chơi tham gia sau khi trò chơi bắt đầu
-                </span>
-              </label>
-            </div>
-
-            {/* Buttons */}
-            <div className="flex gap-4">
-              <button
-                onClick={() => navigate('/myquizzes')}
-                className="flex-1 px-6 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"
-              >
-                Hủy
-              </button>
-              <button
-                onClick={handleCreateRoom}
-                disabled={!selectedQuiz}
-                className="flex-1 px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Tạo phòng
-              </button>
-            </div>
-          </div>
-
-          {/* Info */}
-          <div className="mt-6 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-            <h3 className="font-semibold text-blue-800 dark:text-blue-300 mb-2">
-              💡 Hướng dẫn
-            </h3>
-            <ul className="text-sm text-blue-700 dark:text-blue-400 space-y-1">
-              <li>• Chọn quiz bạn muốn thi đấu</li>
-              <li>• Chế độ tự động: Câu hỏi tự động chuyển, phù hợp cho thi nhanh</li>
-              <li>• Chế độ thủ công: Host kiểm soát hoàn toàn, phù hợp cho lớp học</li>
-              <li>• Sau khi tạo phòng, chia sẻ mã phòng để mời bạn bè</li>
-            </ul>
-          </div>
-        </div>
-        {/* Existing Rooms List */}
-        <div className="mt-12 border-t border-gray-200 dark:border-gray-700 pt-8">
-          <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-6 flex items-center gap-2">
-            <FontAwesomeIcon icon={faGamepad} className="text-red-600" />
-            Phòng đang hoạt động của bạn <span className="text-gray-500 text-xl">({myRooms.length})</span>
-          </h2>
-
-          {myRooms.length === 0 ? (
-            <div className="text-center py-12 text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/50 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 flex flex-col items-center justify-center">
-              <FontAwesomeIcon icon={faGamepad} className="text-4xl mb-3 opacity-20" />
-              <p>Chưa có phòng nào đang hoạt động</p>
-            </div>
+          {loading ? (
+            <div className="room-loading" role="status"><span className="room-spinner" /> Đang tải danh sách quiz…</div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {myRooms.map(room => (
-                <div key={room._id} className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 p-5 hover:shadow-lg transition-shadow">
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <h3 className="font-bold text-lg text-gray-900 dark:text-white mb-1 line-clamp-1">
-                        {room.quizId?.title || 'Quiz không xác định'}
-                      </h3>
-                      <div className="text-sm font-mono text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-300 px-2 py-1 rounded inline-block select-all">
-                        {room.roomCode}
-                      </div>
-                    </div>
-                    <div className={`px-2 py-1 rounded text-xs font-bold uppercase ${room.status === 'playing' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' :
-                      room.status === 'finished' ? 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' :
-                        'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300'
-                      }`}>
-                      {room.status === 'waiting' ? 'Đang chờ' : room.status === 'playing' ? 'Đang chơi' : 'Kết thúc'}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400 mb-6">
-                    <div className="flex items-center gap-1">
-                      <FontAwesomeIcon icon={faUsers} />
-                      {room.participants?.length || 0}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <FontAwesomeIcon icon={faClock} />
-                      {new Date(room.createdAt).toLocaleDateString('vi-VN')}
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleJoinExistingRoom(room.roomCode)}
-                      className="flex-1 bg-red-600 hover:bg-red-700 text-white py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm text-sm"
-                    >
-                      <FontAwesomeIcon icon={faSignInAlt} /> Vào lại
-                    </button>
-                    <button
-                      onClick={() => handleViewLeaderboard(room.roomCode)}
-                      className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm text-sm"
-                      title="Xem Bảng xếp hạng (lưu 15 ngày)"
-                    >
-                      <FontAwesomeIcon icon={faTrophy} /> BXH
-                    </button>
-                    <button
-                      onClick={() => handleDeleteRoom(room)}
-                      className="px-3 py-2 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg transition-colors text-sm"
-                      title="Xóa phòng"
-                    >
-                      <FontAwesomeIcon icon={faTrash} />
-                    </button>
-                  </div>
+            <div className="room-config-grid">
+              <section className="room-panel room-setup">
+                <div className="room-section-heading"><span className="room-section-number">01</span><div><h2>Chọn bộ câu hỏi</h2><p>Chọn nội dung sẽ dùng trong cuộc thi.</p></div></div>
+                <label htmlFor="room-quiz" className="room-label">Chọn Quiz</label>
+                <div className="room-select-wrap">
+                  <span className="room-select-icon"><FontAwesomeIcon icon={faBookOpen} /></span>
+                  <select id="room-quiz" value={selectedQuiz} onChange={e => setSelectedQuiz(e.target.value)}>
+                    <option value="">-- Chọn quiz --</option>
+                    {quizzes.map(quiz => <option key={quiz._id} value={quiz._id}>{quiz.title} ({quiz.questions?.length || 0} câu)</option>)}
+                  </select>
+                  <FontAwesomeIcon icon={faChevronDown} className="room-select-chevron" />
                 </div>
-              ))}
+                {chosenQuiz && <div className="room-selected-note"><FontAwesomeIcon icon={faCheck} /><span>{chosenQuiz.questions?.length || 0} câu hỏi {chosenQuiz.courseCode ? '· ' + chosenQuiz.courseCode : ''} đã chọn</span></div>}
+                {quizzes.length === 0 && <div className="room-empty-quiz">Bạn chưa có bộ quiz. <button type="button" onClick={() => navigate('/create')}>Tạo quiz mới <FontAwesomeIcon icon={faArrowRight} /></button></div>}
+
+                <div className="room-divider" />
+                <div className="room-section-heading"><span className="room-section-number">02</span><div><h2>Chế độ thi đấu</h2><p>Chọn nhịp độ phù hợp với buổi học.</p></div></div>
+                <div className="room-mode-grid" role="radiogroup" aria-label="Chế độ thi đấu">
+                  <label className="room-mode" data-selected={mode === 'auto'}>
+                    <input type="radio" name="room-mode" value="auto" checked={mode === 'auto'} onChange={e => setMode(e.target.value)} />
+                    <span className="room-mode-icon" data-tone="mint"><FontAwesomeIcon icon={faBolt} /></span>
+                    <span className="room-mode-copy"><strong>Tự động</strong><small>Tự chuyển câu khi hết giờ hoặc mọi người đã trả lời.</small></span>
+                    <span className="room-mode-check" aria-hidden="true"><FontAwesomeIcon icon={faCheck} /></span>
+                  </label>
+                  <label className="room-mode" data-selected={mode === 'manual'}>
+                    <input type="radio" name="room-mode" value="manual" checked={mode === 'manual'} onChange={e => setMode(e.target.value)} />
+                    <span className="room-mode-icon" data-tone="pink"><FontAwesomeIcon icon={faSliders} /></span>
+                    <span className="room-mode-copy"><strong>Thủ công</strong><small>Host điều khiển chuyển câu và bảng xếp hạng.</small></span>
+                    <span className="room-mode-check" aria-hidden="true"><FontAwesomeIcon icon={faCheck} /></span>
+                  </label>
+                </div>
+
+                <div className="room-divider" />
+                <div className="room-section-heading"><span className="room-section-number">03</span><div><h2>Luật chơi</h2><p>Tùy chỉnh thời gian và cách người chơi tham gia.</p></div></div>
+                <div className="room-setting-grid">
+                  <div className="room-setting">
+                    <label htmlFor="room-seconds" className="room-label"><FontAwesomeIcon icon={faClock} /> Thời gian mỗi câu (giây)</label>
+                    <div className="room-number-row"><input id="room-seconds" type="number" min="10" max="120" step="1" value={settings.timePerQuestion} onChange={e => setNumber('timePerQuestion', e.target.value)} onBlur={() => clampNumber('timePerQuestion', 10, 120, 30)} /><span>10–120 giây</span></div>
+                    <div className="room-presets">{[15, 30, 60].map(n => <button type="button" key={n} aria-pressed={settings.timePerQuestion === n} onClick={() => setNumber('timePerQuestion', n)}>{n}s</button>)}</div>
+                  </div>
+                  {mode === 'auto' && <div className="room-setting">
+                    <label htmlFor="room-rank-every" className="room-label"><FontAwesomeIcon icon={faTrophy} /> Hiện bảng xếp hạng sau mỗi (câu)</label>
+                    <div className="room-number-row"><input id="room-rank-every" type="number" min="1" max="20" step="1" value={settings.showLeaderboardEvery} onChange={e => setNumber('showLeaderboardEvery', e.target.value)} onBlur={() => clampNumber('showLeaderboardEvery', 1, 20, 5)} /><span>1–20 câu</span></div>
+                    <div className="room-presets">{[1, 5, 10].map(n => <button type="button" key={n} aria-pressed={settings.showLeaderboardEvery === n} onClick={() => setNumber('showLeaderboardEvery', n)}>{n} câu</button>)}</div>
+                  </div>}
+                </div>
+                <label className="room-late-join">
+                  <span className="room-late-icon"><FontAwesomeIcon icon={faUserPlus} /></span>
+                  <span className="room-late-copy"><strong>Cho phép tham gia muộn</strong><small>Người chơi có thể vào phòng sau khi trò chơi bắt đầu.</small></span>
+                  <span className="room-switch"><input type="checkbox" checked={settings.allowLateJoin} onChange={e => setSettings(prev => ({ ...prev, allowLateJoin: e.target.checked }))} /><i aria-hidden="true" /></span>
+                </label>
+              </section>
+
+              <aside className="room-panel room-summary">
+                <div className="room-summary-heading"><span className="room-summary-icon"><FontAwesomeIcon icon={faGamepad} /></span><div><h2>Sẵn sàng thi đấu?</h2><p>Thông tin phòng bạn sắp tạo.</p></div></div>
+                <div className="room-ticket">
+                  <div className="room-ticket-top"><span><i /> PHÒNG THI ĐẤU</span><FontAwesomeIcon icon={faTrophy} /></div>
+                  <div className="room-ticket-body"><span>BỘ CÂU HỎI</span><strong>{chosenQuiz?.title || 'Chưa chọn quiz'}</strong><p>{chosenQuiz ? (chosenQuiz.questions?.length || 0) + ' câu hỏi' : 'Chọn quiz để bắt đầu'}</p></div>
+                  <div className="room-ticket-bottom"><div><small>MÃ PHÒNG</small><b>••••••</b></div><span>Mã sẽ có sau khi tạo</span></div>
+                </div>
+                <dl className="room-summary-details">
+                  <div><dt>Chế độ</dt><dd>{mode === 'auto' ? 'Tự động' : 'Thủ công'}</dd></div>
+                  <div><dt>Thời gian mỗi câu</dt><dd>{settings.timePerQuestion || '—'} giây</dd></div>
+                  {mode === 'auto' && <div><dt>Bảng xếp hạng</dt><dd>Mỗi {settings.showLeaderboardEvery || '—'} câu</dd></div>}
+                  <div><dt>Tham gia muộn</dt><dd data-enabled={settings.allowLateJoin}>{settings.allowLateJoin ? 'Cho phép' : 'Không cho phép'}</dd></div>
+                </dl>
+                <div className="room-summary-actions">
+                  {!validSettings && <p className="room-invalid" role="alert">Kiểm tra lại thời gian và số câu.</p>}
+                  <button className="room-primary" onClick={handleCreateRoom} disabled={!chosenQuiz || !validSettings}>Tạo phòng <FontAwesomeIcon icon={faArrowRight} /></button>
+                  <button type="button" className="room-secondary" onClick={() => navigate('/myquizzes')}>Hủy</button>
+                </div>
+                <div className="room-tip"><FontAwesomeIcon icon={faUsers} /><p>Sau khi tạo phòng, chia sẻ mã cho bạn bè. Người chơi có thể tham gia bằng tên hiển thị.</p></div>
+              </aside>
             </div>
           )}
-        </div>
 
-      </div>
-
-      <Footer />
+          {!loading && <section className="room-library">
+            <div className="room-library-heading"><div><span className="room-overline">QUẢN LÝ THI ĐẤU</span><h2>Phòng của bạn <span>{myRooms.length}</span></h2><p>Vào lại phòng cũ hoặc xem bảng xếp hạng đã lưu.</p></div></div>
+            {myRooms.length === 0 ? <div className="room-library-empty"><span><FontAwesomeIcon icon={faGamepad} /></span><div><h3>Chưa có phòng nào</h3><p>Phòng thi đấu của bạn sẽ xuất hiện ở đây.</p></div></div> : (
+              <div className="room-library-grid">
+                {myRooms.map(room => (
+                  <article key={room._id} className="room-card">
+                    <div className="room-card-cover" data-status={room.status}>
+                      <span className="room-card-icon"><FontAwesomeIcon icon={faGamepad} /></span>
+                      <span className="room-status" data-status={room.status}><i />{statusLabel[room.status] || room.status}</span>
+                      <span className="room-card-code">{room.roomCode}</span>
+                    </div>
+                    <div className="room-card-body">
+                      <h3 title={room.quizId?.title}>{room.quizId?.title || 'Quiz không xác định'}</h3>
+                      <div className="room-card-meta"><span><FontAwesomeIcon icon={faUsers} /> {room.participants?.length || 0} người</span><span><FontAwesomeIcon icon={faClock} /> {new Date(room.createdAt).toLocaleDateString('vi-VN')}</span></div>
+                      <div className="room-card-actions">
+                        <button onClick={() => handleJoinExistingRoom(room.roomCode)} className="room-card-join"><FontAwesomeIcon icon={faSignInAlt} /> Vào lại</button>
+                        <button onClick={() => handleViewLeaderboard(room.roomCode)} className="room-card-rank" title="Xem Bảng xếp hạng (lưu 15 ngày)"><FontAwesomeIcon icon={faTrophy} /> BXH</button>
+                        <button onClick={() => handleDeleteRoom(room)} className="room-card-delete" title="Xóa phòng" aria-label="Xóa phòng"><FontAwesomeIcon icon={faTrash} /></button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>}
+        </main>
+        <Footer />
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 transform transition-all scale-100 animate-scaleIn border border-gray-200 dark:border-gray-700">
+        <div className="room-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+          <div role="dialog" aria-modal="true" aria-label="Xác nhận xóa phòng" className="room-dialog bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 border border-gray-200 dark:border-gray-700">
             <div className="text-center">
               <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-red-100 dark:bg-red-900/30 mb-4">
                 <FontAwesomeIcon icon={faTrash} className="h-8 w-8 text-red-600" />
@@ -429,8 +342,8 @@ export default function CreateRoom() {
 
       {/* 🏆 Leaderboard Modal (Lưu trữ 15 ngày) */}
       {showLeaderboardModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 transform transition-all scale-100 animate-scaleIn border border-gray-200 dark:border-gray-700 max-h-[85vh] flex flex-col">
+        <div className="room-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+          <div role="dialog" aria-modal="true" aria-label="Bảng xếp hạng" className="room-dialog bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-gray-200 dark:border-gray-700 max-h-[85vh] flex flex-col">
             <div className="flex justify-between items-center pb-4 border-b border-gray-100 dark:border-gray-700">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-amber-600">
@@ -447,7 +360,7 @@ export default function CreateRoom() {
               </div>
               <button
                 onClick={() => setShowLeaderboardModal(false)}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-2 rounded-lg"
+                aria-label="Đóng bảng xếp hạng" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-2 rounded-lg"
               >
                 <FontAwesomeIcon icon={faTimes} />
               </button>
@@ -522,6 +435,7 @@ export default function CreateRoom() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
