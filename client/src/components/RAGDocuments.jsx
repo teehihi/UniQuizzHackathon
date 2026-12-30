@@ -1,19 +1,19 @@
 // client/src/components/RAGDocuments.jsx - Quản lý tài liệu RAG
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { 
-  faFile, faFileText, faFilePdf, faFileWord, faFileImage,
-  faSearch, faTrash, faEdit, faEye, faGlobe, faLock,
+  faFile, faFileText, faFilePdf, faFileWord,
+  faTrash, faGlobe, faLock,
   faChartBar, faCalendar, faTag, faStar
 } from '@fortawesome/free-solid-svg-icons';
 import { toast } from 'react-toastify';
 import EnhancedSearchInput from './EnhancedSearchInput';
 import HighlightedText from './HighlightedText';
-import API_BASE_URL from '../config/api.js';
+import api from '../api.js';
 import { isAuthenticated } from '../utils/auth.js';
 
-const RAGDocuments = ({ userId }) => {
+const RAGDocuments = () => {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -28,179 +28,69 @@ const RAGDocuments = ({ userId }) => {
   });
   const [pagination, setPagination] = useState({});
   const [currentPage, setCurrentPage] = useState(1);
-  const [searchTerms, setSearchTerms] = useState([]);
-
-  // Fetch documents with enhanced search
-  const fetchDocuments = async (page = 1) => {
-    // Check authentication first
-    if (!isAuthenticated()) {
-      toast.error('Vui lòng đăng nhập để xem tài liệu');
-      setLoading(false);
-      return;
-    }
-    
-    try {
-      setLoading(true);
-      const token = localStorage.getItem('token');
-      
-      const params = new URLSearchParams({
-        page: page.toString(),
-        limit: '12'
-      });
-      
-      if (searchQuery) {
-        params.append('q', searchQuery);
-        // Store search terms for highlighting
-        setSearchTerms(searchQuery.split(/\s+/).filter(term => term.length > 0));
-      } else {
-        setSearchTerms([]);
-      }
-      
-      // Add filters
-      if (searchFilters.fileType) params.append('fileTypes', searchFilters.fileType);
-      if (searchFilters.tags) params.append('tags', searchFilters.tags);
-      if (searchFilters.includePublic) params.append('includePublic', 'true');
-      if (searchFilters.caseSensitive) params.append('caseSensitive', 'true');
-      if (searchFilters.highlightTerms) params.append('highlightTerms', 'true');
-      
-      // Add date range filter
-      if (searchFilters.dateFrom || searchFilters.dateTo) {
-        const dateRange = {};
-        if (searchFilters.dateFrom) dateRange.start = searchFilters.dateFrom;
-        if (searchFilters.dateTo) dateRange.end = searchFilters.dateTo;
-        params.append('dateRange', JSON.stringify(dateRange));
-      }
-      
-      const endpoint = searchQuery ? '/api/rag/search' : '/api/rag/documents';
-      const response = await fetch(`${API_BASE_URL}${endpoint}?${params}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        setDocuments(data.documents || []);
-        setPagination(data.pagination || {});
-        
-        // Record search if it was a search query
-        if (searchQuery && data.documents) {
-          recordSearch(searchQuery, data.documents);
-        }
-      } else if (response.status === 401) {
-        // Token expired or invalid
-        localStorage.removeItem('token');
-        toast.error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-        window.location.href = '/login';
-        return;
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Lỗi tải documents');
-      }
-    } catch (error) {
-      console.error('Error fetching documents:', error);
-      toast.error('Lỗi tải danh sách tài liệu');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Record search for analytics
-  const recordSearch = async (query, results) => {
-    if (!isAuthenticated()) return;
-    
-    try {
-      const token = localStorage.getItem('token');
-      await fetch(`${API_BASE_URL}/api/rag/search/record`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          query,
-          resultCount: results.length,
-          filters: searchFilters,
-          timestamp: new Date().toISOString()
-        })
-      });
-    } catch (error) {
-      console.error('Error recording search:', error);
-    }
-  };
-
-  // Handle search
-  const handleSearch = (query) => {
-    setSearchQuery(query);
+  const [revision, setRevision] = useState(0);
+  const query = searchQuery.trim();
+  const searchTerms = searchFilters.highlightTerms && query ? query.split(/\s+/) : [];
+  const handleSearch = value => {
+    setSearchQuery(value);
     setCurrentPage(1);
   };
-
-  // Handle filter changes
-  const handleFiltersChange = (newFilters) => {
-    setSearchFilters(newFilters);
+  const handleFiltersChange = filters => {
+    setSearchFilters(filters);
     setCurrentPage(1);
   };
 
   useEffect(() => {
-    if (isAuthenticated()) {
-      fetchDocuments(currentPage);
-    }
-  }, [currentPage, searchQuery, searchFilters]);
+    if (!isAuthenticated()) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const { fileType, tags, includePublic, caseSensitive, highlightTerms, dateFrom, dateTo } = searchFilters;
+        const params = { page: currentPage, limit: 12, includePublic, caseSensitive, highlightTerms };
+        if (query) params.q = query;
+        if (fileType) params.fileTypes = fileType;
+        if (tags) params.tags = tags;
+        if (dateFrom || dateTo) params.dateRange = JSON.stringify({ start: dateFrom || undefined, end: dateTo || undefined });
+        const { data } = await api.get(query ? '/rag/search' : '/rag/documents', {
+          params, signal: controller.signal, timeout: 20000
+        });
+        if (controller.signal.aborted) return;
+        setDocuments(data.documents || []);
+        setPagination(data.pagination || {});
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setDocuments([]);
+        setPagination({});
+        toast.error(error.response?.data?.message || 'Không tải được danh sách tài liệu. Hãy kiểm tra bộ lọc và thử lại.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, query ? 300 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [currentPage, query, searchFilters, revision]);
 
-  // Rate search result
   const rateSearchResult = async (documentId, rating) => {
-    if (!isAuthenticated()) {
-      toast.error('Vui lòng đăng nhập để đánh giá');
-      return;
-    }
-    
     try {
-      const token = localStorage.getItem('token');
-      await fetch(`${API_BASE_URL}/api/rag/search/feedback`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          query: searchQuery,
-          documentId,
-          rating,
-          timestamp: new Date().toISOString()
-        })
-      });
+      await api.post('/rag/search/feedback', { query, documentId, rating }, { timeout: 15000 });
       toast.success('Cảm ơn phản hồi của bạn!');
-    } catch (error) {
-      console.error('Error rating search result:', error);
+    } catch {
+      toast.error('Không lưu được đánh giá. Vui lòng thử lại.');
     }
   };
-  // Delete document
-  const handleDelete = async (documentId) => {
-    if (!isAuthenticated()) {
-      toast.error('Vui lòng đăng nhập để xóa tài liệu');
-      return;
-    }
-    
+
+  const handleDelete = async documentId => {
     if (!confirm('Bạn có chắc muốn xóa tài liệu này?')) return;
-    
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/api/rag/documents/${documentId}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (response.ok) {
-        toast.success('Đã xóa tài liệu');
-        fetchDocuments(currentPage);
-      } else {
-        throw new Error('Lỗi xóa tài liệu');
-      }
-    } catch (error) {
-      console.error('Error deleting document:', error);
-      toast.error('Lỗi xóa tài liệu');
+      await api.delete('/rag/documents/' + documentId, { timeout: 15000 });
+      toast.success('Đã xóa tài liệu');
+      if (documents.length === 1 && currentPage > 1) setCurrentPage(page => page - 1);
+      else setRevision(value => value + 1);
+    } catch {
+      toast.error('Không xóa được tài liệu.');
     }
   };
 
@@ -267,7 +157,7 @@ const RAGDocuments = ({ userId }) => {
       <div className="study-panel p-4 sm:p-6 mb-6">
         <EnhancedSearchInput
           value={searchQuery}
-          onChange={setSearchQuery}
+          onChange={handleSearch}
           onSearch={handleSearch}
           placeholder="Tìm kiếm tài liệu... (hỗ trợ từ khóa ngắn, cụm từ trong dấu ngoặc kép)"
           showFilters={true}
@@ -282,7 +172,7 @@ const RAGDocuments = ({ userId }) => {
               <span>Đang tìm kiếm...</span>
             ) : (
               <span>
-                Tìm thấy {documents?.length || 0} kết quả cho "{searchQuery}"
+                Tìm thấy {pagination.totalItems ?? documents.length} kết quả cho "{searchQuery}"
                 {searchFilters.fileType && ` trong file ${searchFilters.fileType.toUpperCase()}`}
               </span>
             )}
@@ -302,7 +192,9 @@ const RAGDocuments = ({ userId }) => {
             Chưa có tài liệu nào
           </h3>
           <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-            Tải lên tài liệu và bật "Lưu vào RAG" khi tạo quiz để bắt đầu xây dựng thư viện kiến thức của bạn
+            {query || searchFilters.fileType || searchFilters.tags || searchFilters.dateFrom || searchFilters.dateTo
+              ? 'Thử đổi từ khóa hoặc bỏ bộ lọc.'
+              : 'Bật mục lưu tài liệu nguồn khi tạo quiz để thêm tài liệu vào thư viện.'}
           </p>
         </div>
       ) : (
@@ -422,14 +314,14 @@ const RAGDocuments = ({ userId }) => {
                 </div>
                 
                 <div className="flex items-center gap-2">
-                  <button
+                  {doc.canManage !== false && <button
                     onClick={() => handleDelete(doc._id)}
                     className="p-2 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 
                              rounded-lg transition-colors"
                     title="Xóa"
                   >
                     <FontAwesomeIcon icon={faTrash} className="text-sm" />
-                  </button>
+                  </button>}
                 </div>
               </div>
 
@@ -462,13 +354,15 @@ const RAGDocuments = ({ userId }) => {
       )}
 
       {/* Pagination */}
-      {pagination.pages > 1 && (
+      {pagination.totalPages > 1 && (
         <div className="flex justify-center mt-6 sm:mt-8">
-          <div className="flex items-center gap-2">
-            {Array.from({ length: pagination.pages }, (_, i) => i + 1).map((page) => (
+          <div className="flex flex-wrap justify-center items-center gap-2">
+            {Array.from({ length: Math.min(5, pagination.totalPages) }, (_, i) =>
+              Math.max(1, Math.min(currentPage - 2, pagination.totalPages - 4)) + i).map(page => (
               <button
                 key={page}
                 onClick={() => setCurrentPage(page)}
+                aria-current={currentPage === page ? "page" : undefined}
                 className={`px-3 sm:px-4 py-2 rounded-lg transition-colors text-sm ${
                   currentPage === page
                     ? 'bg-blue-500 dark:bg-blue-600 text-white'

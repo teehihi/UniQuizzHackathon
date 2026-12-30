@@ -1,24 +1,11 @@
 // client/src/components/EnhancedSearchInput.jsx - Enhanced search input with autocomplete
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { 
   faSearch, faTimes, faHistory, faFilter, faChevronDown, faChevronUp
 } from '@fortawesome/free-solid-svg-icons';
-import API_BASE_URL from '../config/api.js';
+import api from '../api.js';
 import { isAuthenticated } from '../utils/auth.js';
-
-// Simple debounce function
-const debounce = (func, wait) => {
-  let timeout;
-  return function executedFunction(...args) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
-    clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
-  };
-};
 
 const EnhancedSearchInput = ({ 
   value, 
@@ -33,111 +20,47 @@ const EnhancedSearchInput = ({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [searchHistory, setSearchHistory] = useState([]);
   
   const inputRef = useRef(null);
   const suggestionsRef = useRef(null);
 
-  // Debounced function to fetch suggestions
-  const debouncedFetchSuggestions = useCallback(
-    debounce(async (query) => {
-      // Check authentication first
-      if (!isAuthenticated()) {
-        setSuggestions([]);
-        setLoading(false);
-        return;
-      }
-      
-      if (!query || query.length < 1) {
-        // Show recent searches when no query
-        try {
-          const token = localStorage.getItem('token');
-          const response = await fetch(`${API_BASE_URL}/api/rag/search/history?limit=5`, {
-            headers: { 'Authorization': `Bearer ${token}` }
-          });
-          
-          if (response.ok) {
-            const data = await response.json();
-            setSearchHistory(data.searches || []);
-            setSuggestions(data.searches?.map(s => ({ 
-              text: s.query, 
-              type: 'history',
-              count: s.resultCount 
-            })) || []);
-          }
-        } catch (error) {
-          console.error('Error fetching search history:', error);
-        }
-        setLoading(false);
-        return;
-      }
-
+  // Cancel both pending debounce and stale responses when the input changes.
+  useEffect(() => {
+    if (!showSuggestions || !isAuthenticated()) return;
+    const query = value.trim();
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
       try {
-        setLoading(true);
-        const token = localStorage.getItem('token');
-        const response = await fetch(
-          `${API_BASE_URL}/api/rag/search/suggestions?q=${encodeURIComponent(query)}&limit=10`,
-          {
-            headers: { 'Authorization': `Bearer ${token}` }
-          }
-        );
-        
-        if (response.ok) {
-          const data = await response.json();
-          setSuggestions(data.suggestions || []);
-        }
-      } catch (error) {
-        console.error('Error fetching suggestions:', error);
-        setSuggestions([]);
+        const { data } = await api.get(query ? '/rag/search/suggestions' : '/rag/search/history', {
+          params: query ? { q: query, limit: 10 } : { limit: 5 }, signal: controller.signal, timeout: 10000
+        });
+        if (controller.signal.aborted) return;
+        setSuggestions(query ? data.suggestions || [] : (data.history || []).map(item => ({
+          text: item.query, type: 'history', count: item.resultCount
+        })));
+      } catch {
+        if (!controller.signal.aborted) setSuggestions([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }, 300),
-    []
-  );
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showSuggestions, value]);
 
-  // Handle input change
-  const handleInputChange = (e) => {
-    const newValue = e.target.value;
-    onChange(newValue);
-    
-    if (newValue !== value) {
-      debouncedFetchSuggestions(newValue);
-      setShowSuggestions(true);
-    }
+  const handleInputChange = e => {
+    setSuggestions([]);
+    onChange(e.target.value);
+    setShowSuggestions(true);
   };
 
-  // Handle suggestion selection
-  const handleSuggestionSelect = (suggestion) => {
+  const handleSuggestionSelect = suggestion => {
     onChange(suggestion.text);
     setShowSuggestions(false);
     onSearch(suggestion.text);
-    
-    // Record click if it's a content suggestion
-    if (suggestion.type === 'content') {
-      recordSuggestionClick(suggestion);
-    }
-  };
-
-  // Record suggestion click for analytics
-  const recordSuggestionClick = async (suggestion) => {
-    try {
-      const token = localStorage.getItem('token');
-      await fetch(`${import.meta.env.VITE_API_URL}/api/rag/search/click`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          query: value,
-          selectedSuggestion: suggestion.text,
-          suggestionType: suggestion.type
-        })
-      });
-    } catch (error) {
-      console.error('Error recording suggestion click:', error);
-    }
   };
 
   // Handle key navigation
@@ -152,12 +75,7 @@ const EnhancedSearchInput = ({
   };
 
   // Handle focus
-  const handleFocus = () => {
-    if (value || suggestions.length > 0) {
-      setShowSuggestions(true);
-    }
-    debouncedFetchSuggestions(value);
-  };
+  const handleFocus = () => setShowSuggestions(true);
 
   // Handle click outside
   useEffect(() => {
@@ -250,6 +168,7 @@ const EnhancedSearchInput = ({
                 <option value="">Tất cả</option>
                 <option value="pdf">PDF</option>
                 <option value="docx">Word</option>
+                <option value="pptx">PowerPoint</option>
                 <option value="txt">Text</option>
                 <option value="url">Website</option>
                 <option value="youtube">YouTube</option>

@@ -34,7 +34,8 @@ class SuggestionEngine {
     }
 
     const normalizedQuery = QueryNormalizer.normalizeForSearch(partialQuery.trim());
-    const cacheKey = `${userId}:${normalizedQuery}:${maxSuggestions}`;
+    const cacheKey = String(userId) + ':' + JSON.stringify([normalizedQuery, maxSuggestions,
+      includeContentSuggestions, includeHistorySuggestions, includeRecentSearches, timeWindow]);
 
     // Check cache first
     if (this.suggestionCache.has(cacheKey)) {
@@ -82,6 +83,7 @@ class SuggestionEngine {
       }
 
       // Cache the results
+      if (this.suggestionCache.size >= 1000) this.suggestionCache.delete(this.suggestionCache.keys().next().value);
       this.suggestionCache.set(cacheKey, {
         suggestions: finalSuggestions,
         timestamp: Date.now()
@@ -346,9 +348,9 @@ class SuggestionEngine {
       
       const searchHistory = new SearchHistory({
         userId,
-        query: query.trim(),
-        normalizedQuery,
-        resultCount: searchResults.length,
+        query: query.trim().slice(0, 500),
+        normalizedQuery: normalizedQuery.slice(0, 500),
+        resultCount: searchResults.pagination?.totalItems ?? searchResults.items?.length ?? searchResults.length ?? 0,
         searchFilters,
         searchMetadata: {
           searchStrategy: searchMetadata.strategy || 'exact',

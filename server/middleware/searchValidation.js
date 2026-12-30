@@ -71,6 +71,10 @@ const validateSearchOptions = (req, res, next) => {
       searchStrategies
     } = req.query;
 
+    if ([fileTypes, tags, dateRange, caseSensitive, includePublic, highlightTerms, searchStrategies]
+        .some(value => value != null && typeof value !== 'string')) {
+      throw new ValidationError('Invalid filter format', 'filters');
+    }
     // Parse and validate options
     const options = {};
 
@@ -107,6 +111,7 @@ const validateSearchOptions = (req, res, next) => {
     }
 
     // Validate the options
+    if (options.dateRange) options.dateRange = InputValidator.validateDateRange(options.dateRange);
     req.validatedOptions = InputValidator.validateSearchOptions(options);
     
     next();

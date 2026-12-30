@@ -13,6 +13,27 @@ const {
 } = require('../utils/errorHandler');
 const { searchLogger } = require('../utils/searchLogger');
 
+// Search results and cache entries carry short previews. Fetch the live source
+// separately with its visibility scope when assembling context for a model.
+function preview(doc, userId) {
+  const { _id, title, fileType, tags, createdAt, usageStats, highlightedTitle,
+    highlightedSnippet, _searchScore, _strategy } = doc;
+  const { totalWords, totalChunks, language } = doc.metadata || {};
+  return { _id, title, fileType, tags, createdAt, usageStats, highlightedTitle,
+    isPublic: Boolean(doc.isPublic), canManage: String(doc.userId) === String(userId),
+    searchSnippet: highlightedSnippet?.replace(/<\/?mark>/g, ''),
+    highlightedSnippet, _searchScore, _strategy, metadata: { totalWords, totalChunks, language } };
+}
+
+function excerpt(content, query, available) {
+  if (content.length <= available) return content;
+  const plain = QueryNormalizer.normalizeDiacritics(content.toLowerCase());
+  const terms = QueryNormalizer.extractSearchTerms(query).sort((a, b) => b.length - a.length);
+  const match = terms.map(term => plain.indexOf(term)).find(i => i >= 0) || 0;
+  const start = Math.max(0, Math.min(match - Math.floor(available / 3), content.length - available));
+  return content.slice(start, start + available).toWellFormed();
+}
+
 class RAGService {
   static cacheManager = new CacheManager({
     enabled: process.env.CACHE_ENABLED !== 'false',
@@ -43,7 +64,7 @@ class RAGService {
     
     for (let i = 0; i < words.length; i += chunkSize - overlap) {
       const chunk = words.slice(i, i + chunkSize).join(' ');
-      if (chunk.trim().length > 50) { // Bỏ qua chunks quá ngắn
+      if (chunk.trim().length >= 50) { // Bỏ qua chunks quá ngắn
         const chunkContent = chunk.trim();
         chunks.push({
           content: chunkContent,
@@ -104,7 +125,7 @@ class RAGService {
         // Invalidate user's search cache (Requirement 5.5)
         await this.cacheManager.invalidateUserCache(userId);
         
-        console.log(`[RAG] ✅ Đã lưu document: ${title} (${chunks.length} chunks)`);
+        console.log('[RAG] Stored chunks', chunks.length);
         
         return savedDocument;
       };
@@ -144,6 +165,9 @@ class RAGService {
         
         // If content changed, update search indexes
         if (updates.fullContent && document.hasContentChanged()) {
+          document.chunks = this.chunkText(updates.fullContent);
+          document.metadata.totalChunks = document.chunks.length;
+          document.metadata.totalWords = updates.fullContent.trim().split(/\s+/).length;
           await document.updateSearchIndexes();
         }
         
@@ -313,11 +337,11 @@ class RAGService {
         'search',
         async () => {
           // Check cache first (Requirement 5.2)
-          if (useCache) {
+          if (useCache && !includePublic) {
             logger.logStep('cache_check_start');
             
             const cachedResults = await this.cacheManager.get(validatedUserId, validatedQuery, {
-              fileTypes, tags, dateRange, includePublic, searchStrategies, limit: validatedLimit, page: validatedPage
+              fileTypes, tags, dateRange, includePublic, searchStrategies, caseSensitive, highlightTerms, minScore, customFilters
             });
             
             if (cachedResults) {
@@ -326,7 +350,7 @@ class RAGService {
                 cachedResults.results, 
                 validatedPage, 
                 validatedLimit,
-                { ...cachedResults, cacheHit: true }
+                { cacheHit: true }
               );
               logger.logComplete(result);
               return result;
@@ -362,7 +386,7 @@ class RAGService {
             logger.logStep('document_search_start');
             
             const documents = await Document.enhancedSearch(validatedUserId, validatedQuery, {
-              limit: validatedLimit * 2, // Get more results for better pagination
+              limit: Number.MAX_SAFE_INTEGER, // Rank all matches before slicing into pages
               fileTypes,
               tags,
               dateRange,
@@ -384,7 +408,7 @@ class RAGService {
               logger.logStep('highlighting_complete');
             }
 
-            return processedDocuments;
+            return processedDocuments.map(doc => preview(doc, validatedUserId));
           };
 
           const searchStartTime = Date.now();
@@ -398,13 +422,13 @@ class RAGService {
           logger.logStep('search_complete', { searchTime, resultCount: searchResults.length });
 
           // Cache results for future use (Requirement 5.2)
-          if (useCache && searchResults.length > 0) {
+          if (useCache && !includePublic && searchResults.length > 0) {
             logger.logStep('cache_store_start');
             
             try {
               await this.cacheManager.set(validatedUserId, validatedQuery, searchResults, {
-                fileTypes, tags, dateRange, includePublic, searchStrategies, limit: validatedLimit, page: validatedPage
-              }, { ttl: cacheTTL });
+                fileTypes, tags, dateRange, includePublic, searchStrategies, caseSensitive, highlightTerms, minScore, customFilters, ttl: cacheTTL
+              });
               
               logger.logStep('cache_store_complete');
             } catch (cacheError) {
@@ -509,20 +533,14 @@ class RAGService {
       // Fallback text search with pagination
       const paginatedQuery = this.paginationManager.createMongoQuery(validatedPage, validatedLimit);
       
-      const documents = await Document.find({
-        ...searchFilter,
-        $text: { $search: validatedQuery }
-      })
-      .select('title fileType tags metadata.totalWords createdAt usageStats')
-      .sort({ score: { $meta: 'textScore' }, createdAt: -1 })
-      .skip(paginatedQuery.skip)
-      .limit(paginatedQuery.limit);
-      
-      const totalCount = await Document.countDocuments({
-        ...searchFilter,
-        $text: { $search: validatedQuery }
-      });
-      
+      const filter = { $and: [searchFilter, Document.matchText(validatedQuery)] };
+      const documents = await Document.find(filter)
+        .select('userId isPublic title fileType tags metadata.totalWords createdAt usageStats')
+        .sort({ createdAt: -1, _id: 1 })
+        .skip(paginatedQuery.skip)
+        .limit(paginatedQuery.limit);
+      const totalCount = await Document.countDocuments(filter);
+
       const paginationMeta = this.paginationManager.calculatePaginationMeta(
         totalCount, 
         validatedPage, 
@@ -537,7 +555,7 @@ class RAGService {
       });
       
       return {
-        items: documents,
+        items: documents.map(doc => preview(doc, validatedUserId)),
         pagination: paginationMeta,
         searchMetrics: {
           totalResults: totalCount,
@@ -606,11 +624,11 @@ class RAGService {
         'advanced_search',
         async () => {
           // Check cache first (Requirement 5.2)
-          if (useCache) {
+          if (useCache && !includePublic) {
             logger.logStep('cache_check_start');
             
             const cachedResults = await this.cacheManager.get(validatedUserId, `advanced:${validatedQuery}`, {
-              fileTypes, tags, dateRange, includePublic, sortBy, sortOrder, limit: validatedLimit, page: validatedPage
+              fileTypes, tags, dateRange, includePublic, sortBy, sortOrder, caseSensitive, customFilters
             });
             
             if (cachedResults) {
@@ -619,7 +637,7 @@ class RAGService {
                 cachedResults.results, 
                 validatedPage, 
                 validatedLimit,
-                { ...cachedResults, cacheHit: true }
+                { cacheHit: true }
               );
               logger.logComplete(result);
               return result;
@@ -666,7 +684,7 @@ class RAGService {
             
             // Get candidate documents using the enhanced filter
             const candidateDocuments = await Document.find(searchFilter)
-              .select('title fileType tags metadata createdAt usageStats searchableContent searchTerms fullContent chunks')
+              .select('userId isPublic title fileType tags metadata createdAt usageStats searchableContent searchTerms fullContent chunks')
               .lean();
             
             if (candidateDocuments.length === 0) {
@@ -679,7 +697,7 @@ class RAGService {
             // Execute advanced search with parsed query
             const searchResults = await this.executeAdvancedSearch(parsedQuery, candidateDocuments, {
               caseSensitive,
-              limit: validatedLimit * 2 // Get more results for better pagination
+              limit: candidateDocuments.length
             });
             
             logger.logStep('advanced_search_complete', { resultCount: searchResults.length });
@@ -692,7 +710,7 @@ class RAGService {
             const highlightedResults = this.addTermHighlighting(sortedResults, validatedQuery, { caseSensitive });
             logger.logStep('highlighting_complete');
             
-            return highlightedResults;
+            return highlightedResults.map(doc => preview(doc, validatedUserId));
           };
 
           const searchStartTime = Date.now();
@@ -706,13 +724,13 @@ class RAGService {
           logger.logStep('search_execution_complete', { searchTime });
 
           // Cache results for future use (Requirement 5.2)
-          if (useCache && searchResults.length > 0) {
+          if (useCache && !includePublic && searchResults.length > 0) {
             logger.logStep('cache_store_start');
             
             try {
               await this.cacheManager.set(validatedUserId, `advanced:${validatedQuery}`, searchResults, {
-                fileTypes, tags, dateRange, includePublic, sortBy, sortOrder, limit: validatedLimit, page: validatedPage
-              }, { ttl: cacheTTL });
+                fileTypes, tags, dateRange, includePublic, sortBy, sortOrder, caseSensitive, customFilters, ttl: cacheTTL
+              });
               
               logger.logStep('cache_store_complete');
             } catch (cacheError) {
@@ -812,7 +830,7 @@ class RAGService {
         currentOperator = 'NOT';
       } else {
         // Regular term
-        const cleanToken = tokens[i].replace(/[^\w\s]/g, '').trim();
+        const cleanToken = tokens[i].replace(/[^\p{L}\p{M}\p{N}_]/gu, '').trim();
         if (cleanToken.length > 0) {
           if (currentOperator === 'AND') {
             parsed.andTerms.push(cleanToken);
@@ -828,7 +846,7 @@ class RAGService {
     
     // If no explicit operators, treat all terms as AND terms
     if (parsed.andTerms.length === 0 && parsed.orTerms.length === 0 && parsed.phrases.length === 0) {
-      parsed.andTerms = tokens.map(token => token.replace(/[^\w\s]/g, '').trim()).filter(t => t.length > 0);
+      parsed.andTerms = tokens.map(token => token.replace(/[^\p{L}\p{M}\p{N}_]/gu, '').trim()).filter(t => t.length > 0);
     }
     
     return parsed;
@@ -1120,8 +1138,9 @@ class RAGService {
       
       // Lấy full documents để search chunks
       const fullDocuments = await Document.find({
-        _id: { $in: documents.map(d => d._id) }
-      });
+        _id: { $in: documents.map(d => d._id) },
+        $or: [{ userId }, ...(includePublic === true ? [{ isPublic: true }] : [])]
+      }).select('title fileType chunks');
       
       // Tìm chunks liên quan từ mỗi document
       let allRelevantChunks = [];
@@ -1143,40 +1162,24 @@ class RAGService {
       allRelevantChunks.sort((a, b) => b.relevanceScore - a.relevanceScore);
       allRelevantChunks = allRelevantChunks.slice(0, maxChunks);
       
-      // Tạo context string
       let context = '';
-      let currentLength = 0;
       const sources = [];
-      
+      const relevantChunks = [];
       for (const chunk of allRelevantChunks) {
-        const chunkText = `[Từ: ${chunk.documentTitle}]\n${chunk.content}\n\n`;
-        
-        if (currentLength + chunkText.length > maxContextLength) {
-          break;
-        }
-        
-        context += chunkText;
-        currentLength += chunkText.length;
-        
-        // Track sources
-        if (!sources.find(s => s.documentId.equals(chunk.documentId))) {
-          sources.push({
-            documentId: chunk.documentId,
-            title: chunk.documentTitle,
-            fileType: chunk.fileType
-          });
+        const title = chunk.documentTitle.slice(0, Math.floor(maxContextLength / 3));
+        const heading = '[Từ: ' + title + ']\n';
+        const remaining = maxContextLength - context.length - heading.length - 2;
+        if (remaining < 1) break;
+        const content = excerpt(chunk.content, query, remaining);
+        context += heading + content + '\n\n';
+        relevantChunks.push({ content, documentId: chunk.documentId, chunkIndex: chunk.chunkIndex,
+          relevanceScore: chunk.relevanceScore, documentTitle: title, fileType: chunk.fileType });
+        if (!sources.some(item => String(item.documentId) === String(chunk.documentId))) {
+          sources.push({ documentId: chunk.documentId, title: chunk.documentTitle, fileType: chunk.fileType });
         }
       }
-      
-      console.log(`[RAG] 📚 Tạo context từ ${allRelevantChunks.length} chunks, ${sources.length} documents`);
-      
-      return {
-        context: context.trim(),
-        sources,
-        totalChunks: allRelevantChunks.length,
-        relevantChunks: allRelevantChunks
-      };
-      
+      return { context: context.trim(), sources, totalChunks: relevantChunks.length, relevantChunks };
+
     } catch (error) {
       console.error('[RAG] ❌ Lỗi lấy context:', error);
       throw error;
@@ -1217,25 +1220,25 @@ class RAGService {
     } = options;
     
     try {
-      const filter = { userId };
-      
-      if (fileType) {
-        filter.fileType = fileType;
-      }
+      const FilterManager = require('../utils/filterManager');
+      const filter = new FilterManager().buildFilterQuery(userId, {
+        fileTypes: fileType ? [fileType] : options.fileTypes, tags: options.tags,
+        dateRange: options.dateRange, includePublic: options.includePublic === true
+      });
       
       if (search) {
-        filter.$text = { $search: search };
+        filter.$and = [...(filter.$and || []), Document.matchText(InputValidator.validateSearchQuery(search))];
       }
       
       // Use PaginationManager for efficient pagination
       const result = await this.paginationManager.paginateMongoQuery(Document, filter, {
         page,
         pageSize: limit,
-        sort: { [sortBy]: sortOrder },
-        select: 'title fileType tags metadata usageStats createdAt'
+        sort: { [sortBy]: sortOrder, _id: 1 },
+        select: 'userId title fileType tags isPublic metadata.totalWords metadata.totalChunks metadata.language usageStats createdAt'
       });
       
-      return result;
+      return { ...result, items: result.items.map(item => preview(item, userId)) };
     } catch (error) {
       console.error('[RAG] ❌ Lỗi lấy user documents:', error);
       throw error;

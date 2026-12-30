@@ -6,8 +6,8 @@ from local import ROOT, local_stack
 if __name__ == '__main__':
     failed = []
     with local_stack() as env:
-        for name in sys.argv[1:] or ['room-state', 'auth', 'study', 'uploads']:
-            if name not in ('room-state', 'auth', 'study', 'uploads'):
+        for name in sys.argv[1:] or ['room-state', 'auth', 'study', 'uploads', 'rag']:
+            if name not in ('room-state', 'auth', 'study', 'uploads', 'rag'):
                 raise ValueError(name)
             p = subprocess.run(['node', '--test', f'qa/{name}.cjs'], cwd=ROOT, env=env, timeout=120)
             if p.returncode:

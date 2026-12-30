@@ -57,7 +57,7 @@ class PaginationManager {
       totalPages: totalPages,
       startIndex: startIndex,
       endIndex: endIndex,
-      itemsOnPage: endIndex - startIndex,
+      itemsOnPage: Math.max(0, endIndex - startIndex),
       hasNextPage: hasNextPage,
       hasPreviousPage: hasPreviousPage,
       nextPage: hasNextPage ? page + 1 : null,

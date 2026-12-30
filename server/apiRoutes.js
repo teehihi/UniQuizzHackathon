@@ -1054,12 +1054,20 @@ router.get('/rag/documents',
   verifyToken, 
   validateUserId,
   validatePagination,
+  validateSearchOptions,
   searchRateLimit,
   errorHandler.wrapAsync(async (req, res) => {
     const { fileType, search, sortBy = 'createdAt' } = req.query;
+    if (fileType && (typeof fileType !== 'string' || !['txt', 'docx', 'pdf', 'pptx', 'url', 'youtube'].includes(fileType))) {
+      return res.status(400).json({ message: 'Loại tài liệu không hợp lệ.' });
+    }
+    if (!['createdAt', 'updatedAt', 'title', 'fileType'].includes(sortBy)) {
+      return res.status(400).json({ message: 'Sắp xếp không hợp lệ.' });
+    }
     const { page, limit } = req.validatedPagination;
     
     const result = await RAGService.getUserDocuments(req.validatedUserId, {
+      ...req.validatedOptions,
       page,
       limit,
       fileType,
@@ -1099,9 +1107,6 @@ router.get('/rag/search',
     const responseTime = Date.now() - startTime;
     
     // Record search in history for suggestions (async, don't wait)
-    const SuggestionEngine = require('./utils/suggestionEngine');
-    const suggestionEngine = new SuggestionEngine();
-    
     suggestionEngine.recordSearch(req.validatedUserId, req.validatedQuery, documents, {
       ...req.validatedOptions,
       page,
@@ -1126,7 +1131,7 @@ router.get('/rag/search',
       searchMetrics: {
         responseTime,
         query: req.validatedQuery,
-        totalResults: documents.items?.length || documents.length || 0
+        totalResults: documents.pagination?.totalItems ?? documents.items?.length ?? 0
       }
     });
   })
@@ -1152,9 +1157,6 @@ router.post('/rag/search/advanced',
     const responseTime = Date.now() - startTime;
     
     // Record search in history for suggestions (async, don't wait)
-    const SuggestionEngine = require('./utils/suggestionEngine');
-    const suggestionEngine = new SuggestionEngine();
-    
     suggestionEngine.recordSearch(req.validatedUserId, req.validatedQuery, documents, {
       ...req.validatedOptions,
       limit: req.validatedLimit,
@@ -1187,7 +1189,7 @@ router.post('/rag/search/advanced',
       },
       searchMetrics: {
         responseTime,
-        totalResults: documents.items?.length || documents.length || 0
+        totalResults: documents.pagination?.totalItems ?? documents.items?.length ?? 0
       }
     });
   })
@@ -1200,6 +1202,9 @@ router.post('/rag/context',
   errorHandler.wrapAsync(async (req, res) => {
     const { query, maxChunks = 5, maxContextLength = 3000, includePublic = false } = req.body;
     
+    if (typeof includePublic !== 'boolean') {
+      return res.status(400).json({ message: 'Tùy chọn tìm tài liệu công khai không hợp lệ.' });
+    }
     if (!query) {
       return res.status(400).json({ 
         success: false,
@@ -1267,7 +1272,8 @@ router.delete('/rag/documents/:id',
       });
     }
     
-    await Document.deleteOne({ _id: documentId });
+    await RAGService.deleteDocument(documentId, req.validatedUserId);
+    suggestionEngine.clearCacheForUser(req.validatedUserId);
     
     // Log document deletion
     searchLogger.info('Document deleted', {
@@ -1371,13 +1377,16 @@ router.put('/rag/documents/:id',
       });
     }
     
-    // Apply updates
-    if (title !== undefined) document.title = title.trim();
-    if (tags !== undefined) document.tags = tags.filter(tag => tag && typeof tag === 'string' && tag.trim().length > 0);
-    if (isPublic !== undefined) document.isPublic = Boolean(isPublic);
-    
-    await document.save();
-    
+    if (isPublic !== undefined && typeof isPublic !== 'boolean') {
+      return res.status(400).json({ message: 'Trạng thái chia sẻ phải là giá trị đúng hoặc sai.' });
+    }
+    const updated = await RAGService.updateDocument(documentId, {
+      title: title?.trim(),
+      tags: tags?.filter(tag => typeof tag === 'string').map(tag => tag.trim()).filter(Boolean),
+      isPublic
+    }, req.validatedUserId);
+
+    suggestionEngine.clearCacheForUser(req.validatedUserId);
     // Log document update
     searchLogger.info('Document updated', {
       documentId,
@@ -1387,7 +1396,7 @@ router.put('/rag/documents/:id',
     
     res.json({
       success: true,
-      document
+      document: updated
     });
   })
 );
@@ -1398,6 +1407,9 @@ router.post('/mentor/chat-rag',
   validateUserId,
   errorHandler.wrapAsync(async (req, res) => {
     const { question, lectureId, useRAG = true } = req.body;
+    if (typeof useRAG !== 'boolean') {
+      return res.status(400).json({ message: 'Tùy chọn RAG không hợp lệ.' });
+    }
     
     if (!question) {
       return res.status(400).json({
@@ -1433,6 +1445,7 @@ router.post('/mentor/chat-rag',
         userId: req.validatedUserId
       });
       
+      if (!lecture) return res.status(404).json({ message: 'Không tìm thấy bài giảng.' });
       if (lecture) {
         lectureContext = lecture.sections
           .map(section => `${section.title}: ${section.content}`)
@@ -1694,25 +1707,9 @@ router.post('/rag/search/clear-cache',
   verifyToken,
   validateUserId,
   errorHandler.wrapAsync(async (req, res) => {
-    const { userId } = req.body;
-    
-    // Validate user ID if provided
-    let targetUserId = null;
-    if (userId) {
-      targetUserId = InputValidator.validateUserId(userId);
-    }
-    
-    if (targetUserId) {
-      suggestionEngine.clearCacheForUser(targetUserId);
-    } else {
-      suggestionEngine.clearCache();
-    }
-    
-    res.json({
-      success: true,
-      message: targetUserId ? 'User cache cleared' : 'All cache cleared',
-      cacheStats: suggestionEngine.getCacheStats()
-    });
+    suggestionEngine.clearCacheForUser(req.validatedUserId);
+    await RAGService.cacheManager.invalidateUserCache(req.validatedUserId);
+    res.json({ success: true, message: 'User cache cleared' });
   })
 );
 

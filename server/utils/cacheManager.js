@@ -104,44 +104,11 @@ class CacheManager {
    * Generate cache key for search query
    */
   generateCacheKey(userId, query, options = {}) {
-    const {
-      fileTypes = [],
-      tags = [],
-      dateRange = null,
-      includePublic = false,
-      searchStrategies = ['exact'],
-      limit = 10
-    } = options;
-
-    // Create a deterministic key based on search parameters
-    const keyComponents = [
-      userId,
-      query.toLowerCase().trim(),
-      fileTypes.sort().join(','),
-      tags.sort().join(','),
-      dateRange ? JSON.stringify(dateRange) : '',
-      includePublic.toString(),
-      searchStrategies.sort().join(','),
-      limit.toString()
-    ];
-
-    const keyString = keyComponents.join('|');
-    const hash = this.hashString(keyString);
-    
-    return `${this.keyPrefix}${hash}`;
-  }
-
-  /**
-   * Simple hash function for cache keys
-   */
-  hashString(str) {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash = hash & hash; // Convert to 32-bit integer
-    }
-    return Math.abs(hash).toString(36);
+    // Search mode, case, filters, highlighting and ordering affect results.
+    // Do not mutate caller-owned arrays or share results across users.
+    const { ttl, ...filters } = options;
+    const key = JSON.stringify([String(userId), query.trim(), filters]);
+    return this.keyPrefix + require('node:crypto').createHash('sha256').update(key).digest('hex');
   }
 
   /**
@@ -173,7 +140,7 @@ class CacheManager {
         }
       }
 
-      if (cachedData) {
+      if (cachedData && String(cachedData.userId) === String(userId)) {
         this.cacheStats.hits++;
         console.log(`[CacheManager] 🎯 Cache hit for query: "${query}"`);
         return cachedData;
@@ -259,7 +226,7 @@ class CacheManager {
             // Try to get the cached data to check userId
             try {
               const cachedData = await this.redisClient.get(key);
-              if (cachedData) {
+              if (cachedData && String(cachedData.userId) === String(userId)) {
                 const parsed = JSON.parse(cachedData);
                 if (parsed.userId === userId) {
                   keysToDelete.push(key);
@@ -417,6 +384,7 @@ class CacheManager {
     this.cleanupInterval = setInterval(() => {
       this.cleanupExpired();
     }, intervalMs);
+    this.cleanupInterval.unref?.();
 
     console.log('[CacheManager] 🔄 Started periodic cache cleanup');
   }

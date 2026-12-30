@@ -35,9 +35,9 @@ class ExactMatchStrategy extends SearchStrategy {
     const results = [];
     
     // Handle short queries (1-2 characters) - Requirement 1.1
-    const normalizedQuery = query.length <= 2 ? 
-      (caseSensitive ? query : query.toLowerCase()) :
-      QueryNormalizer.normalizeForSearch(query);
+    const normalizedQuery = caseSensitive ? query :
+      query.length <= 2 ? query.toLowerCase() : QueryNormalizer.normalizeForSearch(query);
+    if (!normalizedQuery) return [];
     
     for (const doc of documents) {
       const score = this.calculateExactMatchScore(normalizedQuery, doc, options);
@@ -539,7 +539,18 @@ class SearchEngine {
     
     if (combineStrategies) {
       // Combine and rank results from all strategies
-      return this.ranker.rankResults(allResults, { maxResults });
+      const ranked = this.ranker.rankResults(allResults, { maxResults: allResults.length });
+      // A document can match both strategies. Keep its best rank before pagination.
+      const seen = new Set();
+      const unique = [];
+      for (const hit of ranked) {
+        const id = hit.document._id ?? hit.document.id;
+        const key = id == null ? hit.document : String(id);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(hit);
+      }
+      return unique.slice(0, maxResults);
     } else {
       // Return results grouped by strategy
       const groupedResults = {};

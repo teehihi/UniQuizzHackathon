@@ -1,5 +1,4 @@
 // client/src/components/HighlightedText.jsx - Component for highlighting search terms
-import React from 'react';
 
 const HighlightedText = ({ 
   text, 
@@ -26,7 +25,7 @@ const HighlightedText = ({
   return (
     <span>
       {parts.map((part, index) => {
-        const isHighlighted = regex.test(part);
+        const isHighlighted = index % 2 === 1;
         return isHighlighted ? (
           <span key={index} className={highlightClassName}>
             {part}

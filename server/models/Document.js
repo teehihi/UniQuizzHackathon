@@ -264,29 +264,17 @@ DocumentSchema.statics.enhancedSearch = async function(userId, query, options = 
     customFilters
   });
   
-  // Get candidate documents
+  const fallback = () => this.find({ $and: [searchFilter, this.matchText(query)] })
+    .select('userId isPublic title fileType tags metadata.totalWords createdAt usageStats searchableContent')
+    .sort({ createdAt: -1, _id: 1 })
+    .limit(Math.min(limit, 100000));
+  if (!useSearchEngine) return fallback();
+
   const candidateDocuments = await this.find(searchFilter)
-    .select('title fileType tags metadata createdAt usageStats searchableContent searchTerms fullContent chunks')
-    .lean();
-  
-  if (!useSearchEngine || candidateDocuments.length === 0) {
-    // Fallback to original MongoDB text search with FilterManager
-    const searchQuery = caseSensitive ? query : QueryNormalizer.normalizeForSearch(query);
-    
-    return this.find({
-      ...searchFilter,
-      $or: [
-        { $text: { $search: query } },
-        { $text: { $search: searchQuery } },
-        { searchableContent: { $regex: searchQuery, $options: 'i' } },
-        { searchTerms: { $in: QueryNormalizer.extractSearchTerms(searchQuery) } }
-      ]
-    })
-    .select('title fileType tags metadata.totalWords createdAt usageStats searchableContent')
-    .sort({ score: { $meta: 'textScore' }, createdAt: -1 })
-    .limit(limit);
-  }
-  
+    .select('userId isPublic title fileType tags metadata createdAt usageStats searchableContent searchTerms fullContent chunks')
+    .sort({ _id: 1 }).lean();
+  if (!candidateDocuments.length) return [];
+
   // Use enhanced SearchEngine
   const { SearchEngine } = require('../utils/searchEngine');
   const searchEngine = new SearchEngine();
@@ -309,22 +297,21 @@ DocumentSchema.statics.enhancedSearch = async function(userId, query, options = 
   } catch (error) {
     console.error('SearchEngine error, falling back to MongoDB search:', error);
     
-    // Fallback to original search with FilterManager
-    const searchQuery = caseSensitive ? query : QueryNormalizer.normalizeForSearch(query);
-    
-    return this.find({
-      ...searchFilter,
-      $or: [
-        { $text: { $search: query } },
-        { $text: { $search: searchQuery } },
-        { searchableContent: { $regex: searchQuery, $options: 'i' } },
-        { searchTerms: { $in: QueryNormalizer.extractSearchTerms(searchQuery) } }
-      ]
-    })
-    .select('title fileType tags metadata.totalWords createdAt usageStats searchableContent')
-    .sort({ score: { $meta: 'textScore' }, createdAt: -1 })
-    .limit(limit);
+    return fallback();
   }
+};
+
+// Works on a fresh database without a separately provisioned text index.
+// Always combine this clause with the caller's ownership scope using $and.
+DocumentSchema.statics.matchText = function(query) {
+  const escape = value => value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
+  const normalized = QueryNormalizer.normalizeForSearch(query);
+  const conditions = [{ title: { $regex: escape(query), $options: 'i' } }];
+  if (normalized) {
+    conditions.push({ searchableContent: { $regex: escape(normalized) } });
+    conditions.push({ searchTerms: { $in: QueryNormalizer.extractSearchTerms(normalized) } });
+  }
+  return { $or: conditions };
 };
 
 module.exports = mongoose.model('Document', DocumentSchema);
