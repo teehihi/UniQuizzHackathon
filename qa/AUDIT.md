@@ -17,6 +17,10 @@ Audit thực hiện trên nhánh riêng `fix/uniquizz-audit-dec30`, xuất phát
 - 50 bài kiểm thử API/Socket.IO (MongoDB tạm, fixture AI): đạt, 0 lỗi. 9 phòng đấu, 5 xác thực, 8 học tập, 18 nguồn nội dung/AI, 10 RAG.
 - 7 bài unit cho JWT, giới hạn tác vụ AI và URL công khai: đạt.
 - 10 ca trình duyệt thư viện tài liệu (1366px và 360px): đạt, gồm phân trang, lọc, tìm, lịch sử, xóa.
+- 7/7 kịch bản phòng đấu hai browser context: tự động, thủ công, khôi phục, chuyển câu theo thời gian, reconnect thực Socket.IO, host và timeout. Điểm host/guest trùng, không tràn ngang mobile.
+- 8/8 ca UI học tập/chia sẻ, đăng nhập hết hạn và profile.
+- 22/22 ca UI tạo quiz và Mentor (11 ca ở 1366px và 360px): PDF, DOCX, PPTX, URL, YouTube metadata, văn bản, thủ công, giới hạn, thử lại, timeout, Mentor.
+- Tổng 47 kịch bản UI qua trình duyệt; 50 tích hợp, 7 unit. Không có lỗi trong các ca chạy lại.
 - Các bài test hoàn toàn độc lập với production; không đánh giá chất lượng đầu ra mô hình thật hoặc thiết bị điện thoại thật.
 
 ## Còn lại / giới hạn
