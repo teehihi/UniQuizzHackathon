@@ -1,9 +1,10 @@
 import React from 'react';
+import { isLazyChunkError, recoverLazyChunk } from '../utils/recoverLazyChunk';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, checkingUpdate: false };
   }
 
   static getDerivedStateFromError(error) {
@@ -12,6 +13,12 @@ class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('ErrorBoundary caught an error:', error, errorInfo);
+    if (isLazyChunkError(error)) {
+      this.setState({ checkingUpdate: true });
+      recoverLazyChunk(error).then(reloading => {
+        if (!reloading) this.setState({ checkingUpdate: false });
+      });
+    }
   }
 
   render() {
@@ -22,10 +29,10 @@ class ErrorBoundary extends React.Component {
             <div className="text-center">
               <div className="text-6xl mb-4">⚠️</div>
               <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-2">
-                Oops! Có lỗi xảy ra
+                {this.state.checkingUpdate ? "Đang cập nhật…" : "Không thể mở trang"}
               </h1>
               <p className="text-gray-600 dark:text-gray-400 mb-4">
-                {this.state.error?.message || 'Đã xảy ra lỗi không mong muốn'}
+                {this.state.checkingUpdate ? 'Đang kiểm tra phiên bản mới của UniQuizz…' : isLazyChunkError(this.state.error) ? 'Không tải được trang. Hãy kiểm tra kết nối và tải lại để dùng phiên bản mới nhất.' : 'Đã xảy ra lỗi không mong muốn. Vui lòng thử tải lại trang.'}
               </p>
               <button
                 onClick={() => window.location.reload()}

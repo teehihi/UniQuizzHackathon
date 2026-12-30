@@ -1,4 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faVolumeHigh, faStop } from "@fortawesome/free-solid-svg-icons";
+import { preferredEnglishVoice } from "../utils/vocabularySpeech.js";
+import "./TopicSpeech.css";
 import { useParams, useNavigate } from "react-router-dom";
 import Header from "../components/Header.jsx";
 import Footer from "../components/Footer.jsx";
@@ -81,16 +85,75 @@ const cleanMarkdown = (text) => {
   return text.replace(/\*\*/g, "").replace(/\*/g, "");
 };
 
-const speakWord = (text) => {
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
+// Vocabulary speech uses the device's English voices; no server request or new paid service.
+function useVocabularySpeech(topicId) {
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+  const [voices, setVoices] = useState([]);
+  const [accent, setAccent] = useState("en-US");
+  const [slow, setSlow] = useState(false);
+  const [playing, setPlaying] = useState(null);
+  const [error, setError] = useState("");
+  const current = useRef(null);
+  const stop = () => {
+    if (current.current) {
+      current.current = null;
+      window.speechSynthesis.cancel();
+    }
+    setPlaying(null);
+  };
+  useEffect(() => {
+    if (!supported) return;
+    const synth = window.speechSynthesis;
+    const refresh = () => setVoices(synth.getVoices());
+    refresh();
+    synth.addEventListener("voiceschanged", refresh);
+    return () => synth.removeEventListener("voiceschanged", refresh);
+  }, [supported]);
+  useEffect(() => () => {
+    if (current.current) {
+      current.current = null;
+      window.speechSynthesis.cancel();
+    }
+  }, [topicId]);
+  const voice = preferredEnglishVoice(voices, accent);
+  const speak = (raw, key) => {
+    const text = typeof raw === "string" ? cleanMarkdown(raw).trim() : "";
+    if (!text) return;
+    if (!supported) {
+      setError("Trình duyệt này không hỗ trợ phát âm.");
+      return;
+    }
+    if (current.current && playing === key) { stop(); return; }
+    stop();
+    setError("");
+    // Some browsers populate the voices list only after the first interaction.
+    const available = window.speechSynthesis.getVoices();
+    const selected = preferredEnglishVoice(available, accent);
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-US";
-    window.speechSynthesis.speak(utterance);
-  } else {
-    alert("Trình duyệt không hỗ trợ tính năng đọc văn bản.");
-  }
-};
+    utterance.lang = selected?.lang || accent;
+    if (selected) utterance.voice = selected;
+    utterance.rate = slow ? 0.72 : 0.92;
+    utterance.pitch = 1;
+    current.current = utterance;
+    setPlaying(key);
+    utterance.onend = () => {
+      if (current.current !== utterance) return;
+      current.current = null;
+      setPlaying(null);
+    };
+    utterance.onerror = event => {
+      if (current.current !== utterance) return;
+      current.current = null;
+      setPlaying(null);
+      if (!["canceled", "interrupted"].includes(event.error))
+        setError("Không phát được giọng tiếng Anh. Hãy kiểm tra hoặc tải giọng đọc tiếng Anh trong cài đặt thiết bị.");
+    };
+    try { window.speechSynthesis.speak(utterance); }
+    catch { current.current = null; setPlaying(null); setError("Không phát được giọng đọc trên thiết bị này."); }
+  };
+  return {supported, accent, setAccent: value => { stop(); setError(""); setAccent(value); },
+    slow, setSlow: value => { stop(); setError(""); setSlow(value); }, voice, playing, error, speak};
+}
 
 // ======================================================
 // ⭐️ NEW FEATURE — ADD WORD + AI SUGGESTION
@@ -140,6 +203,7 @@ const getAISuggestion = async (word) => {
 function TopicDetailsPage() {
   const { topicId } = useParams();
   const navigate = useNavigate();
+  const pronunciation = useVocabularySpeech(topicId);
 
   const [itemData, setItemData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -467,6 +531,27 @@ function TopicDetailsPage() {
             </div>
           </div>
         )}
+        {type === "topic" && items?.length > 0 && (
+          <section className="vocab-pronunciation" aria-label="Giọng đọc từ vựng">
+            <div className="vocab-pronunciation-label">
+              <span className="vocab-pronunciation-icon"><FontAwesomeIcon icon={faVolumeHigh} /></span>
+              <div><strong>Phát âm tiếng Anh</strong><small>{pronunciation.supported
+                ? pronunciation.voice ? (pronunciation.voice.lang.replace("_", "-").toLowerCase() === pronunciation.accent.toLowerCase() ? pronunciation.voice.name : `Dùng giọng thay thế: ${pronunciation.voice.name}`) : "Giọng đọc của thiết bị"
+                : "Trình duyệt không hỗ trợ phát âm"}</small></div>
+            </div>
+            {pronunciation.supported && <div className="vocab-pronunciation-controls">
+              <div className="vocab-pronunciation-segments" role="group" aria-label="Giọng đọc">
+                <button type="button" aria-pressed={pronunciation.accent === "en-US"} onClick={() => pronunciation.setAccent("en-US")}>Mỹ</button>
+                <button type="button" aria-pressed={pronunciation.accent === "en-GB"} onClick={() => pronunciation.setAccent("en-GB")}>Anh</button>
+              </div>
+              <div className="vocab-pronunciation-segments" role="group" aria-label="Tốc độ đọc">
+                <button type="button" aria-pressed={!pronunciation.slow} onClick={() => pronunciation.setSlow(false)}>Thường</button>
+                <button type="button" aria-pressed={pronunciation.slow} onClick={() => pronunciation.setSlow(true)}>Chậm</button>
+              </div>
+            </div>}
+            {pronunciation.error && <p className="vocab-pronunciation-error" role="alert">{pronunciation.error}</p>}
+          </section>
+        )}
         {/* DANH SÁCH TỪ */}
         <div className="space-y-3 pb-20">
           {items?.map((item, index) => (
@@ -475,25 +560,17 @@ function TopicDetailsPage() {
               className="study-list-card flex justify-between items-center"
             >
               <div>
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <p className="text-xl font-bold text-gray-800">
                     {cleanMarkdown(item.front)}
                   </p>
 
-                  {/* LOA ICON (SVG lớn) */}
                   {type === "topic" && (
-                    <button
-                      onClick={() => speakWord(item.front)}
-                      className="text-red-500 hover:text-red-700 transition"
-                      aria-label={`Đọc từ ${item.front}`}
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="h-6 w-6 fill-current"
-                        viewBox="0 0 640 640"
-                      >
-                        <path d="M533.6 96.5C523.3 88.1 508.2 89.7 499.8 100C491.4 110.3 493 125.4 503.3 133.8C557.5 177.8 592 244.8 592 320C592 395.2 557.5 462.2 503.3 506.3C493 514.7 491.5 529.8 499.8 540.1C508.1 550.4 523.3 551.9 533.6 543.6C598.5 490.7 640 410.2 640 320C640 229.8 598.5 149.2 533.6 96.5zM473.1 171C462.8 162.6 447.7 164.2 439.3 174.5C430.9 184.8 432.5 199.9 442.8 208.3C475.3 234.7 496 274.9 496 320C496 365.1 475.3 405.3 442.8 431.8C432.5 440.2 431 455.3 439.3 465.6C447.6 475.9 462.8 477.4 473.1 469.1C516.3 433.9 544 380.2 544 320.1C544 260 516.3 206.3 473.1 171.1zM412.6 245.5C402.3 237.1 387.2 238.7 378.8 249C370.4 259.3 372 274.4 382.3 282.8C393.1 291.6 400 305 400 320C400 335 393.1 348.4 382.3 357.3C372 365.7 370.5 380.8 378.8 391.1C387.1 401.4 402.3 402.9 412.6 394.6C434.1 376.9 448 350.1 448 320C448 289.9 434.1 263.1 412.6 245.5zM80 416L128 416L262.1 535.2C268.5 540.9 276.7 544 285.2 544C304.4 544 320 528.4 320 509.2L320 130.8C320 111.6 304.4 96 285.2 96C276.7 96 268.5 99.1 262.1 104.8L128 224L80 224C53.5 224 32 245.5 32 272L32 368C32 394.5 53.5 416 80 416z" />
-                      </svg>
+                    <button type="button" className="vocab-speak-button"
+                      aria-label={pronunciation.playing === index ? `Dừng đọc từ ${cleanMarkdown(item.front)}` : `Đọc từ ${cleanMarkdown(item.front)}`}
+                      aria-pressed={pronunciation.playing === index}
+                      onClick={() => pronunciation.speak(item.front, index)}>
+                      <FontAwesomeIcon icon={pronunciation.playing === index ? faStop : faVolumeHigh} />
                     </button>
                   )}
                 </div>

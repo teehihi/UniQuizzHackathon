@@ -1,0 +1,15 @@
+.vocab-pronunciation{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;margin:0 0 15px;border:1px solid var(--p-line,#dedee9);border-radius:13px;background:var(--p-surface,#fff);color:var(--p-ink,#20234d)}
+.vocab-pronunciation-label{display:flex;align-items:center;gap:10px;min-width:0}
+.vocab-pronunciation-icon{width:36px;height:36px;display:grid;place-items:center;flex:none;border-radius:9px;background:var(--p-accent-soft,#edebff);color:var(--p-accent,#4242c2)}
+.vocab-pronunciation-label>div{min-width:0}
+.vocab-pronunciation-label strong{display:block;font-size:14px;font-weight:750}
+.vocab-pronunciation-label small{display:block;font-size:11px;color:var(--p-muted,#626986);overflow-wrap:anywhere}
+.vocab-pronunciation-controls{display:flex;gap:9px;flex-wrap:wrap}
+.vocab-pronunciation-segments{display:flex;gap:3px;padding:3px;background:var(--p-soft,#f5f4fa);border:1px solid var(--p-line,#dedee9);border-radius:9px}
+.vocab-pronunciation-segments button{min-height:32px;padding:4px 12px;color:var(--p-muted,#626986);font-size:12px;font-weight:700;border-radius:6px;cursor:pointer}
+.vocab-pronunciation-segments button[aria-pressed=true]{background:var(--p-accent-soft,#edebff);color:var(--p-accent,#4242c2)}
+.vocab-speak-button{width:39px;height:39px;flex:none;display:grid;place-items:center;color:var(--p-accent,#4242c2);background:var(--p-accent-soft,#edebff);border-radius:10px;cursor:pointer;font-size:15px}
+.vocab-speak-button:hover,.vocab-speak-button[aria-pressed=true]{color:#fff;background:var(--p-brand,#4242c2)}
+.vocab-pronunciation-error{width:100%;font-size:12px;color:#ad3448;margin:0}
+.dark .vocab-pronunciation-error{color:#ffa8b8}
+@media(max-width:540px){.vocab-pronunciation{padding:11px;gap:10px}.vocab-pronunciation-controls{width:100%}.vocab-pronunciation-segments{flex:1}.vocab-pronunciation-segments button{flex:1;min-height:40px}.vocab-speak-button{width:44px;height:44px}}
