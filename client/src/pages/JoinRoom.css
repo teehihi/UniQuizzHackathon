@@ -1,0 +1,15 @@
+/* Keep the festive join-room scene at least one complete viewport high.
+   Header and form are inside the scene; the footer is a separate section.
+   Allow the stage to grow if a guest form is taller than a small viewport. */
+.uq-join-stage {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+}
+
+/* No blank spacer between the scene and footer when the user scrolls down. */
+.uq-join-footer > footer { margin-top: 0; }

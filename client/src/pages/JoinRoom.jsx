@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import './JoinRoom.css';
 
 export default function JoinRoom() {
   const navigate = useNavigate();
@@ -87,6 +88,7 @@ export default function JoinRoom() {
 
   return (
     <div className="min-h-screen relative overflow-hidden flex flex-col">
+      <section className="uq-join-stage" aria-label="Tham gia phòng đấu">
       {/* Background Image */}
       <div 
         className="absolute inset-0 z-0"
@@ -99,11 +101,11 @@ export default function JoinRoom() {
         <div className="absolute inset-0 bg-black/40" /> {/* Dark overlay for contrast */}
       </div>
 
-      <div className="relative z-50">
+      <div className="relative z-50 shrink-0">
         <Header />
       </div>
       
-      <div className="flex-1 relative z-10 container mx-auto px-4 py-8 flex items-center justify-center">
+      <main className="flex-1 relative z-10 container mx-auto px-4 py-8 flex items-center justify-center">
         <div className="w-full max-w-md">
           <div className="bg-[#1a1a1a] rounded-3xl border-4 border-[#fbbf24] shadow-[0_0_50px_rgba(251,191,36,0.3)] p-8 relative overflow-hidden group">
             
@@ -229,10 +231,11 @@ export default function JoinRoom() {
             </div>
           </div>
         </div>
-      </div>
-    
-      {/* Footer pinned to bottom relative to content */}
-      <div className="relative z-10 mt-auto">
+      </main>
+      </section>
+
+      {/* Footer starts after the full-height join stage. */}
+      <div className="uq-join-footer relative z-10 mt-auto">
         <Footer />
       </div>
     </div>
