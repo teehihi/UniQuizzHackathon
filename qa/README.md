@@ -13,4 +13,4 @@ python3 -B qa/check.py room-state
 python3 -B qa/rooms.py
 ```
 
-Mỗi lần chạy dùng một database tạm, API Express, Socket.IO và bản build Vite. Tài khoản và bộ đề đều là fixture. Không chạy đồng thời nhiều lệnh kiểm thử tích hợp. Chạy một kịch bản với `python3 -B qa/rooms.py auto`. Các kịch bản khác gồm `manual`, `resume`, `interval`. Bài kiểm tra dùng hai browser context riêng và nhập thông tin qua giao diện đăng nhập, tạo phòng và link mời. Đây là mô phỏng cảm ứng, chưa kiểm chứng trên máy thật.
+Mỗi lần chạy dùng một database tạm, API Express, Socket.IO và bản build Vite. Tài khoản và bộ đề đều là fixture. Không chạy đồng thời nhiều lệnh kiểm thử tích hợp. Chạy một kịch bản với `python3 -B qa/rooms.py auto`. Các kịch bản khác gồm `manual`, `resume`, `interval`, `reconnect`, `host`, `timeout`. Bài kiểm tra dùng hai browser context riêng và nhập thông tin qua giao diện đăng nhập, tạo phòng và link mời. Đây là mô phỏng cảm ứng, chưa kiểm chứng trên máy thật.

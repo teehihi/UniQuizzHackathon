@@ -1,825 +1,263 @@
-// socketHandler.js - SIMPLIFIED VERSION
+'use strict';
+
 const jwt = require('jsonwebtoken');
 const Room = require('./models/Room');
 const Deck = require('./models/Deck');
-const RoomLeaderboard = require('./models/RoomLeaderboard');
 const { syncRoomToBackup, restoreRoomIfMissing } = require('./services/roomPersistenceService');
+const state = require('./services/roomState');
 
-// Store để track connections
-const roomConnections = new Map(); // roomCode -> Set of socketIds
-const autoAdvanceLocks = new Map(); // roomCode -> timestamp
+module.exports = io => {
+  const timers = new Map();
+  const broadcast = room => {
+    io.to(room.roomCode).emit('participants-updated', {
+      participants: state.participants(room), count: room.participants.length, ...state.progress(room)
+    });
+  };
 
-// Helper to handle Mongoose VersionError with retry by re-fetching and re-applying logic
-const executeRoomTransaction = async (roomCode, transactionFn) => {
-  let retries = 5;
-  while (retries > 0) {
-    try {
-      // 1. Fetch Fresh Room
-      const room = await Room.findOne({ roomCode: roomCode.toUpperCase() }).populate('quizId');
-      if (!room) return { error: 'Room not found' };
-
-      // 2. Run Transaction Logic (Mutate Room)
-      const result = await transactionFn(room);
-      
-      // Allow transaction to cancel saving
-      if (result && result.cancel) {
-        return { success: false, ...result };
-      }
-
-      // 3. Attempt Save
-      await room.save();
-      return { success: true, room, data: result };
-
-    } catch (err) {
-      if (err.name === 'VersionError' && retries > 1) {
-        console.warn(`⚠️ Race condition on ${roomCode}. Retrying transaction... (${retries} left)`);
-        retries--;
-        await new Promise(r => setTimeout(r, 100 + Math.random() * 200)); // Random backoff
-        continue;
-      }
-      console.error('Transaction failed:', err);
-      throw err;
-    }
+  function cancelTimer(code) {
+    clearTimeout(timers.get(code));
+    timers.delete(code);
   }
-  throw new Error('Server busy: Too many concurrent updates');
-};
 
-module.exports = (io) => {
-  // Middleware xác thực
+  // Only the server advances an auto game. A sleeping phone or delayed second
+  // client's countdown must not advance a different question.
+  function schedule(room) {
+    const code = room.roomCode;
+    cancelTimer(code);
+    if (room.mode !== 'auto' || room.status !== 'playing' || !room.advanceAt) return;
+    const due = room.advanceAt.getTime();
+    const expected = { questionIndex: room.currentQuestionIndex, round: room.startedAt.toISOString() };
+    const timer = setTimeout(async () => {
+      if (timers.get(code) !== timer) return;
+      timers.delete(code);
+      try {
+        await advance(code, expected, null, due);
+      } catch (err) {
+        console.error('Auto advance failed:', err.name);
+      }
+    }, Math.max(0, due - Date.now()));
+    timer.unref();
+    timers.set(code, timer);
+  }
+
+  function announceFinish(room) {
+    cancelTimer(room.roomCode);
+    io.to(room.roomCode).emit('game-ended', {
+      leaderboard: room.finalLeaderboard, finishedAt: room.finishedAt
+    });
+    return state.archive(room).catch(err => console.error('Leaderboard archive failed:', err.name));
+  }
+
+  async function advance(code, data, userId, autoDue) {
+    const result = await state.updateRoom(code, room => {
+      if (!autoDue && (room.mode !== 'manual' || String(room.hostId) !== userId)) {
+        return { error: 'Chỉ host mới có thể chuyển câu thủ công' };
+      }
+      if (room.status !== 'playing' || (data.round && data.round !== room.startedAt?.toISOString()) ||
+          (data.questionIndex != null && data.questionIndex !== room.currentQuestionIndex) ||
+          (autoDue && (room.mode !== 'auto' || room.advanceAt?.getTime() !== autoDue))) {
+        return { skip: true };
+      }
+      if (!room.quizId?.questions?.length) return { error: 'Bộ quiz không còn khả dụng' };
+      room.currentQuestionIndex++;
+      if (room.currentQuestionIndex >= room.quizId.questions.length) state.finish(room);
+      else state.startQuestion(room);
+    });
+    if (result.error) return { error: result.error };
+    if (result.skip) return { success: true, ignored: true };
+    const { room } = result;
+    io.to(code).emit('question-changed', {
+      questionIndex: room.currentQuestionIndex, isFinished: room.status === 'finished'
+    });
+    if (room.status === 'finished') await announceFinish(room);
+    else schedule(room);
+    return { success: true };
+  }
+
+  async function leaveRoom(socket, code) {
+    socket.leave(code);
+    const result = await state.updateRoom(code, room => state.leave(room, socket.id));
+    if (result.room && !result.skip) broadcast(result.room);
+  }
+
   io.use((socket, next) => {
-    const token = socket.handshake.auth.token;
-    
+    const token = socket.handshake.auth?.token;
     if (token && token !== 'guest') {
       try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        socket.userId = decoded.userId;
-        socket.userEmail = decoded.email;
-      } catch (error) {
-        console.log('Invalid token, treating as guest');
+        socket.userId = jwt.verify(token, process.env.JWT_SECRET).userId;
+      } catch {
+        // An expired login cannot grant host controls. Public play remains available.
       }
     }
-    
     next();
   });
 
-  io.on('connection', (socket) => {
-    console.log(`✅ Socket connected: ${socket.id}`);
-
-    // LEAVE ROOM - XÓA PARTICIPANT KHỎI DATABASE
-    socket.on('leave-room', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        if (!roomCode) {
-          return callback?.({ error: 'Thiếu roomCode' });
+  io.on('connection', socket => {
+    function handle(event, fn) {
+      socket.on(event, async (data, callback) => {
+        const ack = typeof callback === 'function' ? callback : () => {};
+        const code = typeof data?.roomCode === 'string' ? data.roomCode.trim().toUpperCase() : '';
+        if (event !== 'create-room' && !/^[A-Z0-9]{6}$/.test(code)) {
+          return ack({ error: 'Mã phòng không hợp lệ' });
         }
-
-        const room = await Room.findOne({ roomCode: roomCode.toUpperCase() });
-        if (!room) {
-          return callback?.({ success: true, message: 'Room not found' });
-        }
-
-        // Nếu phòng đang chờ ('waiting'): xóa khỏi danh sách participants để không chiếm slot sảnh
-        // Nếu phòng đang chơi hoặc đã kết thúc: GIỮ NGUYÊN điểm số, chỉ đánh dấu offline
-        const beforeCount = room.participants.length;
-        if (room.status === 'waiting') {
-          room.participants = room.participants.filter(p => p.socketId !== socket.id);
-        } else {
-          const participant = room.participants.find(p => p.socketId === socket.id);
-          if (participant) {
-            participant.isOnline = false;
-            participant.socketId = null;
-          }
-        }
-        const afterCount = room.participants.filter(p => p.isOnline !== false).length;
-
-        await room.save();
-        
-        // Broadcast update
-        io.to(roomCode.toUpperCase()).emit('participants-updated', {
-          participants: room.participants,
-          count: room.participants.length
-        });
-        
-        console.log(`🚪 Socket ${socket.id} left ${roomCode.toUpperCase()} (status: ${room.status})`);
-
-        // Leave socket room
-        socket.leave(roomCode.toUpperCase());
-        
-        // Cleanup tracking
-        if (roomConnections.has(roomCode.toUpperCase())) {
-          roomConnections.get(roomCode.toUpperCase()).delete(socket.id);
-        }
-
-        callback?.({ success: true });
-      } catch (error) {
-        console.error('Error leaving room:', error);
-        callback?.({ error: error.message });
-      }
-    });
-
-    // LEAVE ALL ROOMS
-    socket.on('leave-all-rooms', () => {
-      const rooms = Array.from(socket.rooms);
-      rooms.forEach(room => {
-        if (room !== socket.id) {
-          socket.leave(room);
-          console.log(`🚪 Socket ${socket.id} left room ${room}`);
+        try {
+          const result = await fn(code, data || {});
+          ack(result || { success: true });
+        } catch (err) {
+          console.error(event, err.name);
+          ack({ error: 'Không thể cập nhật phòng, vui lòng thử lại.' });
         }
       });
-    });
+    }
 
-    // CREATE ROOM
-    socket.on('create-room', async (data, callback) => {
-      try {
-        const { quizId, mode, settings } = data;
-        
-        console.log('🎮 [CREATE-ROOM] Received data:', { quizId, mode, settings });
-        
-        if (!socket.userId) {
-          return callback({ error: 'Chỉ người dùng đã đăng nhập mới có thể tạo phòng' });
-        }
-
-        const quiz = await Deck.findOne({ _id: quizId, userId: socket.userId });
-        if (!quiz) {
-          return callback({ error: 'Không tìm thấy quiz hoặc bạn không có quyền' });
-        }
-
-        const roomCode = await Room.generateRoomCode();
-        
-        const finalMode = mode || 'auto';
-        console.log('🎮 [CREATE-ROOM] Mode value - received:', mode, 'final:', finalMode);
-        
-        const room = new Room({
-          roomCode,
-          quizId,
-          hostId: socket.userId,
-          mode: finalMode,
-          settings: settings || {},
-          participants: [] // Host KHÔNG nằm trong participants
-        });
-
-        await room.save();
-        
-        // Sao lưu sang rooms_backup để bảo vệ vĩnh viễn
-        await syncRoomToBackup(room);
-        
-        console.log('🎮 [CREATE-ROOM] Room saved to DB and persistent backup:', {
-          roomCode,
-          mode: room.mode,
-          status: room.status
-        });
-        
-        socket.join(roomCode);
-        
-        // Track connection
-        if (!roomConnections.has(roomCode)) {
-          roomConnections.set(roomCode, new Set());
-        }
-        roomConnections.get(roomCode).add(socket.id);
-
-        callback({ success: true, roomCode, room });
-        
-        console.log(`🎮 Room created: ${roomCode} by ${socket.userId} with mode=${room.mode}`);
-      } catch (error) {
-        console.error('Error creating room:', error);
-        callback({ error: error.message });
+    const leaveAll = () => {
+      for (const code of Array.from(socket.rooms)) {
+        if (code !== socket.id) leaveRoom(socket, code).catch(err => console.error('leave-room', err.name));
       }
+    };
+    socket.on('disconnecting', leaveAll);
+    socket.on('leave-all-rooms', leaveAll);
+    handle('leave-room', async code => {
+      if (socket.rooms.has(code)) await leaveRoom(socket, code);
     });
 
-    // JOIN ROOM - LOGIC ĐƠN GIẢN (KÈM AUTO-HEAL)
-    socket.on('join-room', async (data, callback) => {
-      try {
-        const { roomCode, displayName, characterConfig } = data;
-        
-        if (!roomCode || !displayName) {
-          return callback({ error: 'Thiếu thông tin' });
-        }
-
-        // Tự động hồi sinh phòng nếu bị rơi rụng
-        await restoreRoomIfMissing(roomCode);
-
-        const room = await Room.findOne({ roomCode: roomCode.toUpperCase() }).populate('quizId');
-        
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
-
-        const isHost = socket.userId && socket.userId === room.hostId.toString();
-
-        // NẾU LÀ HOST:
-        if (isHost) {
-          // Nếu phòng đã chơi xong (finished), tự động reset phòng để bắt đầu lại thành phòng mới gọn gàng
-          if (room.status === 'finished') {
-            room.status = 'waiting';
-            room.currentQuestionIndex = 0;
-            room.participants = []; // Reset danh sách thí sinh cũ để đón đợt mới
-            room.startedAt = null;
-            room.finishedAt = null;
-            await room.save();
-            console.log(`🔄 Host reopened finished room ${roomCode.toUpperCase()} -> auto-reset to waiting room!`);
-          }
-
-          // Join socket room để nhận events
-          socket.join(roomCode.toUpperCase());
-          if (!roomConnections.has(roomCode.toUpperCase())) {
-            roomConnections.set(roomCode.toUpperCase(), new Set());
-          }
-          roomConnections.get(roomCode.toUpperCase()).add(socket.id);
-
-          console.log(`👑 Host ${displayName} joined ${roomCode.toUpperCase()} (monitoring only)`);
-
-          return callback({ 
-            success: true, 
-            room,
-            quiz: room.quizId,
-            isHost: true
-          });
-        }
-
-        // NẾU LÀ NGƯỜI CHƠI (PLAYER):
-        if (room.status === 'finished') {
-          return callback({ error: 'Phòng đã kết thúc ván trước. Vui lòng chờ chủ phòng mở lại!' });
-        }
-
-        // Kiểm tra allowLateJoin setting
-        if (room.status === 'playing' && !room.settings.allowLateJoin) {
-          return callback({ error: 'Không thể tham gia khi game đang chơi' });
-        }
-
-        // Join socket room để nhận events
-        socket.join(roomCode.toUpperCase());
-        
-        // Track connection
-        if (!roomConnections.has(roomCode.toUpperCase())) {
-          roomConnections.set(roomCode.toUpperCase(), new Set());
-        }
-        roomConnections.get(roomCode.toUpperCase()).add(socket.id);
-
-        // Use helper with retry (all join logic moved inside transaction to be safe)
-        const result = await executeRoomTransaction(roomCode, async (room) => {
-          // BƯỚC 1: Xóa participants có socketId không còn active (cleanup)
-          const activeSockets = Array.from(io.sockets.sockets.keys());
-          room.participants = room.participants.filter(p => {
-             // Giữ lại nếu socketId vẫn còn active HOẶC là chính user đang connect lại
-             if (p.socketId && (activeSockets.includes(p.socketId) || p.socketId === socket.id)) {
-               return true;
-             }
-             return false;
-          });
-
-          // BƯỚC 2: Tìm TẤT CẢ participants cùng userId/displayName
-          const uniqueKey = socket.userId || displayName;
-          const matchingParticipants = room.participants.filter(p => {
-            const pKey = p.userId ? p.userId.toString() : p.displayName;
-            return pKey === uniqueKey;
-          });
-
-          if (matchingParticipants.length > 0) {
-            // Có participant cũ - REJOIN
-            // Xóa TẤT CẢ participants cũ của user này
-            room.participants = room.participants.filter(p => {
-              const pKey = p.userId ? p.userId.toString() : p.displayName;
-              return pKey !== uniqueKey;
-            });
-
-            // Chọn participant có progress cao nhất để giữ lại
-            const bestParticipant = matchingParticipants.reduce((best, current) => {
-              return (current.score > best.score) ? current : best;
-            }, matchingParticipants[0]);
-            
-            // Thêm lại với socketId mới
-            room.participants.push({
-              userId: bestParticipant.userId,
-              displayName,
-              isGuest: bestParticipant.isGuest,
-              score: bestParticipant.score,
-              answers: bestParticipant.answers,
-              isOnline: true,
-              socketId: socket.id,
-              characterConfig: bestParticipant.characterConfig || characterConfig || {}
-            });
-            console.log(`🔄 Rejoin: ${displayName}`);
-          } else {
-            // Không có participant cũ - NEW JOIN
-            console.log(`➕ New join: ${displayName}`);
-            room.participants.push({
-              userId: socket.userId || null,
-              displayName,
-              isGuest: !socket.userId,
-              score: 0,
-              answers: [],
-              isOnline: true,
-              socketId: socket.id,
-              characterConfig: characterConfig || {}
-            });
-          }
-        });
-
-        if (!result.success) {
-           throw new Error('Could not join room due to high load, please try again');
-        }
-
-        const savedRoom = result.room;
-
-        callback({ 
-          success: true, 
-          room: savedRoom,
-          quiz: savedRoom.quizId,
-          isHost: false
-        });
-
-        // Broadcast to ALL in room (including host)
-        io.to(roomCode.toUpperCase()).emit('participants-updated', {
-          participants: savedRoom.participants,
-          count: savedRoom.participants.length
-        });
-        
-        // Broadcast join notification
-        io.to(roomCode.toUpperCase()).emit('participant-joined', { displayName });
-        
-        console.log(`👤 ${displayName} joined ${roomCode.toUpperCase()} (Total: ${savedRoom.participants.length})`);
-
-        console.log(`👤 ${displayName} joined ${roomCode.toUpperCase()} (Total: ${room.participants.length})`);
-      } catch (error) {
-        console.error('Error joining room:', error);
-        callback({ error: error.message });
+    handle('create-room', async (_, { quizId, mode = 'auto', settings = {} }) => {
+      if (!socket.userId) return { error: 'Chỉ người dùng đã đăng nhập mới có thể tạo phòng' };
+      if (!/^[0-9a-f]{24}$/i.test(quizId) || !['auto', 'manual'].includes(mode) || !settings) {
+        return { error: 'Thông tin phòng không hợp lệ' };
       }
+      const { timePerQuestion = 30, showLeaderboardEvery = 5, allowLateJoin = true } = settings;
+      if (!Number.isInteger(timePerQuestion) || timePerQuestion < 10 || timePerQuestion > 120 ||
+          !Number.isInteger(showLeaderboardEvery) || showLeaderboardEvery < 1 || showLeaderboardEvery > 20 ||
+          typeof allowLateJoin !== 'boolean') return { error: 'Cài đặt thời gian hoặc bảng xếp hạng không hợp lệ' };
+      const quiz = await Deck.exists({ _id: quizId, userId: socket.userId, 'questions.0': { $exists: true } });
+      if (!quiz) return { error: 'Không tìm thấy quiz hoặc bạn không có quyền' };
+      const roomCode = await Room.generateRoomCode();
+      const room = await Room.create({
+        roomCode, quizId, hostId: socket.userId, mode, settings: { timePerQuestion, showLeaderboardEvery, allowLateJoin }
+      });
+      await syncRoomToBackup(room);
+      socket.join(roomCode);
+      return { success: true, roomCode, room };
     });
 
-    // UPDATE CHARACTER CONFIG - FIXED WITH TRANSACTION
-    socket.on('update-character', async (data, callback) => {
-      try {
-        const { roomCode, characterConfig } = data;
-        
-        const result = await executeRoomTransaction(roomCode, async (room) => {
-             const participant = room.participants.find(p => p.socketId === socket.id);
-             
-             // If host (not in participants), just acknowledge
-             if (!participant) {
-                // If not participant, maybe host? Return success but don't save
-                return { cancel: true, success: true, message: 'Host updated (no-op)' };
-             }
-
-             participant.characterConfig = characterConfig;
-        });
-
-        if (!result.success && !result.cancel) {
-             throw new Error('Failed to update character configuration');
-        }
-
-        // Broadcast to everyone (result.room contains the saved room)
-        const room = result.room || (await Room.findOne({ roomCode: roomCode.toUpperCase() }));
-        if (room) {
-            io.to(roomCode.toUpperCase()).emit('participants-updated', {
-              participants: room.participants,
-              count: room.participants.length
-            });
-        }
-
-        if (callback) callback({ success: true });
-        
-      } catch (error) {
-        console.error('Error updating character:', error);
-        if (callback) callback({ error: error.message });
+    handle('join-room', async (code, data) => {
+      const displayName = typeof data.displayName === 'string' ? data.displayName.trim() : '';
+      if (!displayName || displayName.length > 254) return { error: 'Tên hiển thị không hợp lệ' };
+      await restoreRoomIfMissing(code);
+      const result = await state.updateRoom(code, room => state.join(room, socket, { ...data, displayName }));
+      if (result.error) return { error: result.error };
+      const { room, isHost, oldSocketId, rejoined, resumeToken } = result;
+      if (oldSocketId && oldSocketId !== socket.id) io.sockets.sockets.get(oldSocketId)?.leave(code);
+      if (!socket.connected) {
+        await leaveRoom(socket, code);
+        return;
       }
-    });
-
-    // SUBMIT ANSWER
-    socket.on('submit-answer', async (data, callback) => {
-      try {
-        const { roomCode, questionIndex, answer, timeSpent } = data;
-        
-        const room = await Room.findOne({ roomCode }).populate('quizId');
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
-
-        // Tìm participant dựa trên socketId (chính xác nhất)
-        const participant = room.participants.find(p => p.socketId === socket.id);
-
-        if (!participant) {
-          console.error(`❌ Participant not found for socket ${socket.id}`);
-          console.log('Available participants:', room.participants.map(p => ({ 
-            displayName: p.displayName, 
-            socketId: p.socketId 
-          })));
-          return callback({ error: 'Không tìm thấy người chơi' });
-        }
-
-        const alreadyAnswered = participant.answers.find(a => a.questionIndex === questionIndex);
-        if (alreadyAnswered) {
-          return callback({ error: 'Đã trả lời câu này rồi' });
-        }
-
-        const question = room.quizId.questions[questionIndex];
-        const isCorrect = answer === question.answer;
-
-        let points = 0;
-        if (isCorrect) {
-          const maxTime = room.settings.timePerQuestion * 1000;
-          const timeBonus = Math.max(0, (maxTime - timeSpent) / maxTime);
-          points = Math.round(1000 + (timeBonus * 500));
-        }
-
-        participant.answers.push({
-          questionIndex,
-          answer,
-          isCorrect,
-          answeredAt: new Date(),
-          timeSpent
-        });
-
-        participant.score += points;
-        await room.save();
-
-        callback({ 
-          success: true, 
-          isCorrect, 
-          points,
-          correctAnswer: question.answer
-        });
-
-        const answeredCount = room.participants.filter(p =>
-          p.answers.some(a => a.questionIndex === questionIndex)
-        ).length;
-
-        const currentLeaderboard = room.participants
-          .map(p => ({
-            displayName: p.displayName,
-            score: p.score,
-            correctAnswers: p.answers.filter(a => a.isCorrect).length,
-            totalAnswers: p.answers.length,
-            isOnline: p.isOnline,
-            socketId: p.socketId,
-            characterConfig: p.characterConfig
-          }))
-          .sort((a, b) => b.score - a.score)
-          .map((item, idx) => ({ ...item, rank: idx + 1 }));
-
-        io.to(roomCode).emit('answer-submitted', {
-          participantName: participant.displayName,
-          answeredCount,
-          totalParticipants: room.participants.length,
-          leaderboard: currentLeaderboard
-        });
-
-        console.log(`✅ ${participant.displayName} answered Q${questionIndex}: ${isCorrect ? 'correct' : 'wrong'} (+${points})`);
-      } catch (error) {
-        console.error('Error submitting answer:', error);
-        callback({ error: error.message });
+      socket.join(code);
+      if (room.status === 'playing' && !timers.has(code)) schedule(room);
+      if (!isHost) {
+        broadcast(room);
+        if (!rejoined) io.to(code).emit('participant-joined', { displayName });
       }
+      return { success: true, ...state.snapshot(room, socket), resumeToken, leaderboard: state.rankings(room) };
     });
 
-    // AUTO NEXT QUESTION
-    socket.on('auto-next-question', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        // Lock để tránh duplicate
-        const now = Date.now();
-        const lastAdvance = autoAdvanceLocks.get(roomCode);
-        
-        if (lastAdvance && (now - lastAdvance) < 2000) {
-          if (callback) callback({ success: true, ignored: true });
-          return;
-        }
-        
-        autoAdvanceLocks.set(roomCode, now);
-        
-        const room = await Room.findOne({ roomCode }).populate('quizId');
-        if (!room || room.mode !== 'auto') {
-          console.warn(`⚠️ Auto-advance failed: Room=${roomCode}, Mode=${room?.mode}, Found=${!!room}`);
-          autoAdvanceLocks.delete(roomCode);
-          if (callback) callback({ error: 'Phòng không hợp lệ' });
-          return;
-        }
-
-        room.currentQuestionIndex++;
-        
-        if (room.currentQuestionIndex >= room.quizId.questions.length) {
-          room.status = 'finished';
-          room.finishedAt = new Date();
-        }
-
-        await room.save();
-        console.log(`✅ Auto-advance SAVED: Room=${roomCode}, Mode=${room.mode}, Q=${room.currentQuestionIndex}`);
-
-        io.to(roomCode).emit('question-changed', {
-          questionIndex: room.currentQuestionIndex,
-          isFinished: room.status === 'finished'
-        });
-
-        if (callback) callback({ success: true });
-        
-        console.log(`⏩ Auto: ${roomCode} → Q${room.currentQuestionIndex}`);
-        
-        setTimeout(() => autoAdvanceLocks.delete(roomCode), 3000);
-        
-      } catch (error) {
-        console.error('Error auto next:', error);
-        autoAdvanceLocks.delete(data.roomCode);
-        if (callback) callback({ error: error.message });
-      }
+    handle('get-room-data', async code => {
+      if (!socket.rooms.has(code)) return { error: 'Bạn chưa tham gia phòng' };
+      const room = await Room.findOne({ roomCode: code }).populate('quizId');
+      if (!room?.quizId) return { error: 'Không tìm thấy phòng hoặc quiz' };
+      return { success: true, ...state.snapshot(room, socket) };
     });
 
-    // NEXT QUESTION (Manual)
-    socket.on('next-question', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        const room = await Room.findOne({ roomCode }).populate('quizId');
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
-
-        if (room.hostId.toString() !== socket.userId) {
-          return callback({ error: 'Chỉ host mới có thể chuyển câu' });
-        }
-
-        room.currentQuestionIndex++;
-        
-        if (room.currentQuestionIndex >= room.quizId.questions.length) {
-          room.status = 'finished';
-          room.finishedAt = new Date();
-        }
-
-        await room.save();
-
-        io.to(roomCode).emit('question-changed', {
-          questionIndex: room.currentQuestionIndex,
-          isFinished: room.status === 'finished'
-        });
-
-        callback({ success: true });
-        
-        console.log(`➡️ Manual: ${roomCode} → Q${room.currentQuestionIndex}`);
-      } catch (error) {
-        console.error('Error next question:', error);
-        callback({ error: error.message });
-      }
+    handle('update-character', async (code, { characterConfig }) => {
+      const result = await state.updateRoom(code, room => {
+        const player = room.participants.find(p => p.socketId === socket.id);
+        if (!player) return { skip: true };
+        player.characterConfig = characterConfig;
+      });
+      if (result.error) return { error: result.error };
+      if (!result.skip) broadcast(result.room);
     });
 
-    // START GAME
-    socket.on('start-game', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        const room = await Room.findOne({ roomCode });
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
+    handle('submit-answer', async (code, data) => {
+      const result = await state.updateRoom(code, room => state.submit(room, socket.id, data));
+      if (result.error) return { error: result.error };
+      const { room, participantName, answeredCount, totalParticipants, isCorrect, points, correctAnswer } = result;
+      if (answeredCount === totalParticipants) schedule(room);
+      io.to(code).emit('answer-submitted', {
+        participantName, answeredCount, totalParticipants, questionIndex: data.questionIndex,
+        leaderboard: state.rankings(room)
+      });
+      return { success: true, isCorrect, points, correctAnswer };
+    });
 
-        if (room.hostId.toString() !== socket.userId) {
-          return callback({ error: 'Chỉ host mới có thể bắt đầu' });
-        }
-
+    handle('start-game', async code => {
+      const result = await state.updateRoom(code, room => {
+        if (String(room.hostId) !== socket.userId) return { error: 'Chỉ host mới có thể bắt đầu' };
+        if (room.status !== 'waiting') return { skip: true };
+        if (!room.quizId?.questions?.length) return { error: 'Bộ quiz không còn khả dụng' };
+        if (!room.participants.some(p => p.isOnline)) return { error: 'Vui lòng chờ người chơi tham gia' };
         room.status = 'playing';
         room.startedAt = new Date();
-        await room.save();
-
-        const initialLeaderboard = room.participants
-          .map(p => ({
-            displayName: p.displayName,
-            score: p.score || 0,
-            correctAnswers: 0,
-            totalAnswers: 0,
-            isOnline: p.isOnline,
-            socketId: p.socketId,
-            characterConfig: p.characterConfig
-          }))
-          .sort((a, b) => b.score - a.score)
-          .map((item, idx) => ({ ...item, rank: idx + 1 }));
-
-        io.to(roomCode).emit('game-started', {
-          startedAt: room.startedAt,
-          leaderboard: initialLeaderboard
-        });
-
-        callback({ success: true, leaderboard: initialLeaderboard });
-        
-        console.log(`🎮 Game started: ${roomCode} with ${initialLeaderboard.length} participants`);
-      } catch (error) {
-        console.error('Error starting game:', error);
-        callback({ error: error.message });
+        state.startQuestion(room, state.COUNTDOWN_MS);
+      });
+      if (result.error) return { error: result.error };
+      const { room } = result;
+      const leaderboard = state.rankings(room);
+      if (!result.skip) {
+        schedule(room);
+        io.to(code).emit('game-started', { startedAt: room.startedAt, leaderboard });
       }
+      return { success: true, leaderboard };
     });
 
-    // END GAME
-    socket.on('end-game', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        const room = await Room.findOne({ roomCode });
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
+    // Older clients still emit this after their animation. The timer above owns the transition.
+    handle('auto-next-question', async () => ({ success: true, ignored: true }));
+    handle('next-question', (code, data) => advance(code, data, socket.userId));
 
-        if (room.hostId.toString() !== socket.userId) {
-          return callback({ error: 'Chỉ host mới có thể kết thúc' });
-        }
-
-        room.status = 'finished';
-        room.finishedAt = new Date();
-
-        const leaderboard = room.participants
-          .map(p => ({
-            displayName: p.displayName,
-            score: p.score,
-            correctAnswers: p.answers.filter(a => a.isCorrect).length,
-            totalAnswers: p.answers.length,
-            characterConfig: p.characterConfig
-          }))
-          .sort((a, b) => b.score - a.score)
-          .map((item, idx) => ({ ...item, rank: idx + 1 }));
-
-        // Lưu bảng xếp hạng trực tiếp vào Room với hạn 15 ngày
-        room.finalLeaderboard = leaderboard;
-        room.leaderboardExpiresAt = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000); // 15 ngày
-        await room.save();
-
-        // Lưu vào RoomLeaderboard (tự động xóa sau 15 ngày nhờ TTL Index)
-        try {
-          const quizDoc = await Deck.findById(room.quizId);
-          await RoomLeaderboard.findOneAndUpdate(
-            { roomCode: roomCode.toUpperCase() },
-            {
-              roomCode: roomCode.toUpperCase(),
-              quizTitle: quizDoc?.title || '',
-              hostId: room.hostId,
-              rankings: leaderboard,
-              finishedAt: room.finishedAt,
-              createdAt: new Date()
-            },
-            { upsert: true, new: true }
-          );
-        } catch (lbErr) {
-          console.error('Error saving RoomLeaderboard:', lbErr);
-        }
-
-        io.to(roomCode).emit('game-ended', {
-          leaderboard,
-          finishedAt: room.finishedAt
-        });
-
-        callback({ success: true, leaderboard });
-        
-        console.log(`🏁 Game ended: ${roomCode} with ${leaderboard.length} players ranked`);
-      } catch (error) {
-        console.error('Error ending game:', error);
-        callback({ error: error.message });
-      }
+    handle('end-game', async code => {
+      const result = await state.updateRoom(code, room => {
+        if (String(room.hostId) !== socket.userId) return { error: 'Chỉ host mới có thể kết thúc' };
+        if (room.status !== 'playing') return { skip: true };
+        state.finish(room);
+      });
+      if (result.error) return { error: result.error };
+      if (!result.skip) await announceFinish(result.room);
+      return { success: true, leaderboard: result.room.finalLeaderboard };
     });
 
-    // RESTART ROOM (Chỉ Host) - Làm mới phòng để bắt đầu lượt mới gọn gàng
-    socket.on('restart-room', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        const room = await Room.findOne({ roomCode: roomCode.toUpperCase() }).populate('quizId');
-        if (!room) {
-          return callback?.({ error: 'Không tìm thấy phòng' });
-        }
-        if (room.hostId.toString() !== socket.userId) {
-          return callback?.({ error: 'Chỉ chủ phòng mới có thể bắt đầu lại' });
-        }
-
-        room.status = 'waiting';
-        room.currentQuestionIndex = 0;
-        room.participants = [];
-        room.startedAt = null;
-        room.finishedAt = null;
-        await room.save();
+    handle('restart-room', async code => {
+      const result = await state.updateRoom(code, room => {
+        if (String(room.hostId) !== socket.userId) return { error: 'Chỉ chủ phòng mới có thể bắt đầu lại' };
+        if (room.status !== 'finished') return { skip: true };
+        state.lobby(room);
+      });
+      if (result.error) return { error: result.error };
+      const { room } = result;
+      if (!result.skip) {
+        cancelTimer(code);
         await syncRoomToBackup(room);
-
-        io.to(roomCode.toUpperCase()).emit('room-restarted', { 
-          room, 
-          message: 'Chủ phòng đã làm mới phòng để bắt đầu lượt chơi mới!' 
+        io.to(code).emit('room-restarted', {
+          room: state.snapshot(room, socket).room,
+          message: 'Chủ phòng đã làm mới phòng để bắt đầu lượt chơi mới!'
         });
-
-        callback?.({ success: true, room });
-        console.log(`🔄 Room ${roomCode.toUpperCase()} explicitly restarted by host`);
-      } catch (error) {
-        console.error('Error restarting room:', error);
-        callback?.({ error: error.message });
       }
+      return { success: true, room: state.snapshot(room, socket).room };
     });
 
-    // GET LEADERBOARD
-    socket.on('get-leaderboard', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        const room = await Room.findOne({ roomCode });
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
-
-        // Ưu tiên trả về finalLeaderboard nếu còn hạn 15 ngày
-        if (room.finalLeaderboard && room.finalLeaderboard.length > 0) {
-          const isExpired = room.leaderboardExpiresAt && new Date() > room.leaderboardExpiresAt;
-          if (!isExpired) {
-            return callback({ success: true, leaderboard: room.finalLeaderboard });
-          }
-        }
-
-        const leaderboard = room.participants
-          .map(p => ({
-            displayName: p.displayName,
-            score: p.score,
-            correctAnswers: p.answers.filter(a => a.isCorrect).length,
-            totalAnswers: p.answers.length,
-            isOnline: p.isOnline,
-            characterConfig: p.characterConfig
-          }))
-          .sort((a, b) => b.score - a.score)
-          .map((item, idx) => ({ ...item, rank: idx + 1 }));
-
-        callback({ success: true, leaderboard });
-      } catch (error) {
-        console.error('Error getting leaderboard:', error);
-        callback({ error: error.message });
-      }
+    handle('get-leaderboard', async code => {
+      if (!socket.rooms.has(code)) return { error: 'Bạn chưa tham gia phòng' };
+      const room = await Room.findOne({ roomCode: code });
+      if (!room) return { error: 'Không tìm thấy phòng' };
+      return { success: true, leaderboard: state.rankings(room) };
     });
 
-    // GET ROOM DATA (KÈM AUTO-HEAL)
-    socket.on('get-room-data', async (data, callback) => {
-      try {
-        const { roomCode } = data;
-        
-        await restoreRoomIfMissing(roomCode);
-
-        const room = await Room.findOne({ roomCode }).populate('quizId');
-        if (!room) {
-          return callback({ error: 'Không tìm thấy phòng' });
-        }
-
-        console.log(`📡 [GET-ROOM-DATA] Room: ${roomCode} | Mode: ${room.mode} | Status: ${room.status}`);
-
-        callback({ 
-          success: true, 
-          room,
-          quiz: room.quizId
-        });
-      } catch (error) {
-        console.error('Error getting room data:', error);
-        callback({ error: error.message });
+    handle('show-leaderboard', async code => {
+      const room = await Room.findOne({ roomCode: code });
+      if (!room || String(room.hostId) !== socket.userId || room.mode !== 'manual') {
+        return { error: 'Chỉ chủ phòng mới có thể hiện bảng xếp hạng' };
       }
-    });
-
-    // DISCONNECT - XÓA PARTICIPANT DỰA TRÊN SOCKETID
-    // Using 'disconnecting' to access socket.rooms before they are cleared
-    socket.on('disconnecting', async () => {
-      console.log(`❌ Socket disconnecting: ${socket.id}`);
-      
-      try {
-        // Tìm tất cả rooms mà socket này đang ở
-        const rooms = Array.from(socket.rooms);
-        
-        for (const roomCode of rooms) {
-          if (roomCode === socket.id) continue; // Skip socket's own room
-          
-          const room = await Room.findOne({ roomCode });
-          if (!room) continue;
-
-          // Xử lý participant dựa trên socketId (use transaction)
-          const result = await executeRoomTransaction(roomCode, async (room) => {
-              if (room.status === 'waiting') {
-                // Sảnh chờ: xóa hẳn để không chiếm chỗ
-                const beforeCount = room.participants.length;
-                room.participants = room.participants.filter(p => p.socketId !== socket.id);
-                const afterCount = room.participants.length;
-                if (beforeCount === afterCount) {
-                  return { cancel: true };
-                }
-              } else {
-                // Đang chơi hoặc đã kết thúc: giữ nguyên để bảo toàn điểm và xếp hạng
-                const participant = room.participants.find(p => p.socketId === socket.id);
-                if (participant) {
-                  participant.isOnline = false;
-                  participant.socketId = null;
-                } else {
-                  return { cancel: true };
-                }
-              }
-          });
-
-          if (result.success) {
-            // Broadcast update
-             io.to(roomCode).emit('participants-updated', {
-              participants: result.room.participants,
-              count: result.room.participants.length
-            });
-            console.log(`🚪 Disconnected socket from ${roomCode} (status: ${result.room.status})`);
-          }
-
-          // Cleanup tracking
-          if (roomConnections.has(roomCode)) {
-            roomConnections.get(roomCode).delete(socket.id);
-          }
-        }
-      } catch (error) {
-        console.error('Error handling disconnect:', error);
-      }
+      io.to(code).emit('leaderboard-show', { leaderboard: state.rankings(room) });
     });
   });
 };

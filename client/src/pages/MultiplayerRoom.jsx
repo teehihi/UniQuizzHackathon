@@ -1,11 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback, useEffectEvent } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { initSocket, getSocket, disconnectSocket } from '../utils/socket';
+import { initSocket, getSocket } from '../utils/socket';
 import { soundManager } from '../utils/sounds';
 import HostGameHUD from '../components/HostGameHUD';
 import Header from '../components/Header';
-import Footer from '../components/Footer'; // Removed unused import
+import { getAuthToken } from '../utils/auth';
 import ConfirmModal from '../components/ConfirmModal';
 import ShareRoomModal from '../components/ShareRoomModal';
 import FallingBlossoms from '../components/FallingBlossoms';
@@ -62,7 +62,6 @@ export default function MultiplayerRoom() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showCountdown, setShowCountdown] = useState(false);
   const [showMeme, setShowMeme] = useState(false);
-  const [pendingGameData, setPendingGameData] = useState(null);
 
   // Character Customization State
   const [showCustomizer, setShowCustomizer] = useState(false);
@@ -72,499 +71,267 @@ export default function MultiplayerRoom() {
   });
 
   const socketRef = useRef(null);
-  const timerRef = useRef(null);
-  const answerTimeRef = useRef(null);
-
-  // FIX: Use REF to track room state and isHost for event listeners
-  const roomRef = useRef(room);
-  const isHostRef = useRef(isHost);
-
-  useEffect(() => {
-    roomRef.current = room;
-  }, [room]);
-
-  useEffect(() => {
-    isHostRef.current = isHost;
-  }, [isHost]);
-
-  // Handle new question updates - MEME TRIGGER
-  useEffect(() => {
-    // When currentQuestionIndex updates, check if we should show a meme
-    // Trigger Meme Intermission every 3rd question (Start of Q4, Q7, Q10...)
-
-    // Only show for Players (not Host) AND every 3rd question
-    if (!isHost && currentQuestionIndex > 0 && currentQuestionIndex % 3 === 0) {
-      setShowMeme(true);
-    }
-  }, [currentQuestionIndex, isHost]);
+  const answerTimeRef = useRef(0);
+  const sequenceRef = useRef(0);
+  const intervalBoardRef = useRef(null);
+  const syncRef = useRef(null);
+  const readOutfit = useEffectEvent(() => myCharacterConfig);
+  const [playerName, setPlayerName] = useState('');
+  const handleCountdownComplete = useCallback(() => {
+    setShowCountdown(false);
+    soundManager.startMusic();
+    syncRef.current?.();
+  }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    const userStr = localStorage.getItem('user');
-    let userObj = null;
+    const token = getAuthToken();
+    let user = null;
     try {
-      userObj = userStr ? JSON.parse(userStr) : null;
-    } catch (e) {}
-
-    const displayName = location.state?.displayName || userObj?.fullName || userObj?.email;
-    const isCreator = location.state?.isCreator; // Check nếu là người tạo phòng
-
+      user = JSON.parse(localStorage.getItem('user'));
+    } catch {
+      // Ignore an incomplete previous login. Guests still have a display name.
+    }
+    const displayName = location.state?.displayName || (token && (user?.fullName || user?.email));
     if (!displayName && !token) {
-      // Nếu chưa có tên và chưa đăng nhập, chuyển sang trang nhập tên để tham gia
       navigate(`/join-room?code=${roomCode}`, { replace: true });
       return;
     }
 
-    const activeDisplayName = displayName || 'Người chơi';
+    const socket = initSocket(token);
+    socketRef.current = socket;
+    const key = `uq-room:${roomCode}:${location.key}`;
+    let resumeToken = sessionStorage.getItem(key);
+    let active = true;
+    let host = false;
+    let phase = 'waiting';
+    let index = -1;
+    let revision = 0;
+    let timer, revealTimer, progressTimer;
 
-    // Khởi tạo socket
-    socketRef.current = initSocket(token);
-    const socket = socketRef.current;
-
-    let hasJoined = false; // Flag để tránh join nhiều lần
-
-    // Nếu là creator, join room để nhận events nhưng không thêm vào participants
-    if (isCreator) {
-      const joinAsHost = () => {
-        if (hasJoined) return;
-        hasJoined = true;
-
-        // Host join room để nhận socket events
-        socket.emit('join-room', { roomCode, displayName: activeDisplayName }, (response) => {
-
-          if (response?.error) {
-            toast.error(response.error);
-            navigate('/');
-            return;
-          }
-
-          if (!response?.room || !response?.quiz) {
-            toast.error('Dữ liệu phòng không hợp lệ');
-            navigate('/');
-            return;
-          }
-
-          setRoom(response.room);
-          setQuiz(response.quiz);
-          isHostRef.current = true;
-          setIsHost(true);
-          setGameStatus(response.room.status);
-          setParticipants(response.room.participants);
-          setCurrentQuestionIndex(response.room.currentQuestionIndex);
-
-          // Host luôn xem leaderboard
-          setShowLeaderboard(true);
-          loadLeaderboard();
-        });
-      };
-
-      if (socket.connected) {
-        joinAsHost();
-      } else {
-        socket.once('connect', joinAsHost);
-      }
-
-      // Host không return ở đây, vẫn cần listen các events
-    } else {
-      // Đợi socket connect nếu chưa (cho players hoặc host vào lại bằng link)
-      const joinRoom = () => {
-        if (hasJoined) return;
-
-        hasJoined = true;
-
-        socket.emit('join-room', {
-          roomCode,
-          displayName: activeDisplayName,
-          characterConfig: myCharacterConfig // Send saved character
-        }, (response) => {
-
-          if (response?.error) {
-            toast.error(response.error);
-            navigate('/');
-            return;
-          }
-
-          if (!response?.room || !response?.quiz) {
-            toast.error('Dữ liệu phòng không hợp lệ');
-            navigate('/');
-            return;
-          }
-
-          setRoom(response.room);
-          setQuiz(response.quiz);
-          if (response.isHost) {
-            isHostRef.current = true;
-          }
-          setIsHost(response.isHost);
-          setGameStatus(response.room.status);
-          setParticipants(response.room.participants);
-          setCurrentQuestionIndex(response.room.currentQuestionIndex);
-
-          if (response.isHost) {
-            // Tự động kích hoạt quyền host và leaderboard nếu server xác nhận là Host
-            setShowLeaderboard(true);
-            loadLeaderboard();
-          }
-
-          if (response.room.status === 'playing' && response.quiz.questions) {
-            const question = response.quiz.questions[response.room.currentQuestionIndex];
-            if (question) {
-              setCurrentQuestion(question);
-              startTimer(response.room.settings.timePerQuestion);
-            }
-          }
-        });
-      };
-
-      if (socket.connected) {
-        joinRoom();
-      } else {
-        socket.once('connect', joinRoom);
-      }
-    }
-
-    // Socket listeners - Remove all old listeners first
-    socket.off('participants-updated');
-    socket.off('participant-joined');
-    socket.off('participant-left');
-    socket.off('game-started');
-    socket.off('question-changed');
-    socket.off('answer-submitted');
-    socket.off('leaderboard-show');
-    socket.off('game-ended');
-    socket.off('room-deleted');
-    socket.off('room-restarted');
-
-    // QUAN TRỌNG: Listen participants-updated để cập nhật realtime
-    socket.on('participants-updated', (data) => {
-      // Sử dụng state participants hiện tại thay vì destructuring từ data
-      setParticipants(currentParticipants => {
-        const oldCount = currentParticipants.length;
-        const newCount = data.participants?.length || 0;
-
-        // Play sound khi có người join/leave
-        if (newCount > oldCount) {
-          soundManager.play('join');
-        } else if (newCount < oldCount) {
-          soundManager.play('leave');
-        }
-
-        return data.participants || [];
-      });
-
-      // Nếu là host, reload leaderboard
-      if (isHostRef.current || isCreator) {
-        loadLeaderboard();
-      }
-    });
-
-    socket.on('participant-joined', (data) => {
-      toast.info(`${data.displayName} đã tham gia phòng`);
-      if (isHostRef.current || isCreator) {
-        loadLeaderboard();
-      }
-    });
-
-    socket.on('participant-left', (data) => {
-      toast.info(`${data.displayName} đã rời phòng`);
-      if (isHostRef.current || isCreator) {
-        loadLeaderboard();
-      }
-    });
-
-    socket.on('game-started', (data) => {
-      console.log('🎮 [GAME-STARTED] Event received!');
-      soundManager.play('start');
-
-      if (data?.leaderboard) {
-        setLeaderboard(data.leaderboard);
-      } else if (isHostRef.current || isCreator) {
-        loadLeaderboard();
-      }
-
-      // Luôn reload room data để đảm bảo có đầy đủ thông tin
-      socket.emit('get-room-data', { roomCode }, (response) => {
-        console.log('🎮 [GAME-STARTED] Room data response:', response ? 'Available' : 'Missing');
-        if (response?.success && response?.room && response?.quiz) {
-          // Lưu dữ liệu để dùng sau khi đếm ngược
-          setPendingGameData({
-            room: response.room,
-            quiz: response.quiz
-          });
-
-          // Bắt đầu đếm ngược
-          setShowCountdown(true);
-        } else {
-          toast.error('Không thể tải dữ liệu game');
-        }
-      });
-    });
-
-    socket.on('question-changed', (data) => {
-      if (isHostRef.current || isCreator) {
-        loadLeaderboard();
-      }
-
-      if (data.isFinished) {
-        setGameStatus('finished');
-        loadLeaderboard();
-        return;
-      }
-
-      // Reload room data để có settings mới nhất
-      socket.emit('get-room-data', { roomCode }, (response) => {
-        if (response?.success && response?.room && response?.quiz) {
-          setRoom(response.room);
-          setQuiz(response.quiz);
-          setCurrentQuestionIndex(data.questionIndex);
-
-          // Kiểm tra quiz và questions tồn tại
-          if (response.quiz.questions && response.quiz.questions[data.questionIndex]) {
-            setCurrentQuestion(response.quiz.questions[data.questionIndex]);
-            setSelectedAnswer(null);
-            setHasAnswered(false);
-            setAnsweredCount(0);
-            setAnswerResult(null); // Reset answer result
-            setShowCorrectAnswer(false); // Reset show correct answer
-            setNextQuestionProgress(0); // Reset progress
-
-            const timePerQ = response.room.settings?.timePerQuestion || 30;
-            startTimer(timePerQ);
-          } else {
-            console.error('Question not found at index:', data.questionIndex);
-          }
-        }
-      });
-    });
-
-    socket.on('answer-submitted', (data) => {
-      console.log('[Answer Submit] Progress:', data.answeredCount, '/', data.totalParticipants);
-      setAnsweredCount(data.answeredCount);
-
-      // Cập nhật ngay bảng xếp hạng nếu server gửi kèm, hoặc gọi loadLeaderboard nếu là Host
-      if (data?.leaderboard) {
-        setLeaderboard(data.leaderboard);
-      } else if (isHostRef.current || isCreator) {
-        loadLeaderboard();
-      }
-
-      // Nếu tất cả đã trả lời, hiển thị đáp án đúng và start auto-advance
-      if (data.answeredCount === data.totalParticipants) {
-        console.log('[All Answered] Starting auto-advance...');
-        setTimeout(() => {
-          setShowCorrectAnswer(true);
-          startNextQuestionProgress();
-        }, 500);
-      }
-    });
-
-    socket.on('leaderboard-show', (data) => {
-      setLeaderboard(data.leaderboard);
-      setShowLeaderboard(true);
-    });
-
-    socket.on('game-ended', (data) => {
-      soundManager.play('finish');
-      soundManager.stopMusic();
-
-      setGameStatus('finished');
-      setLeaderboard(data.leaderboard);
-      setShowLeaderboard(true);
-      toast.success('Trò chơi kết thúc!');
-    });
-
-    socket.on('room-deleted', () => {
-      toast.error('Phòng đã bị xóa bởi host');
-
-      // Stop background music
-      soundManager.stopBackgroundMusic();
-
-      // Disconnect socket hoàn toàn
-      if (socketRef.current) {
-        socketRef.current.removeAllListeners();
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
-
-      navigate('/myquizzes');
-    });
-
-    socket.on('room-restarted', (data) => {
-      toast.info(data?.message || 'Phòng đã được làm mới để bắt đầu lượt mới!');
-      setGameStatus('waiting');
-      setCurrentQuestionIndex(0);
-      setParticipants(data?.room?.participants || []);
+    function clearQuestion() {
+      sequenceRef.current++;
+      clearInterval(timer);
+      clearInterval(progressTimer);
+      clearTimeout(revealTimer);
+      clearTimeout(intervalBoardRef.current);
+      setNextQuestionProgress(0);
+      setShowCorrectAnswer(false);
       setShowLeaderboard(false);
+      setShowMeme(false);
       setSelectedAnswer(null);
+      setAnswerResult(null);
       setHasAnswered(false);
       setAnsweredCount(0);
-      setAnswerResult(null);
-      setShowCorrectAnswer(false);
-      setNextQuestionProgress(0);
-      if (data?.room) {
-        setRoom(data.room);
-      }
-      soundManager.stopBackgroundMusic();
-    });
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-
-      // Stop background music when leaving
-      soundManager.stopBackgroundMusic();
-
-      // Emit leave-room khi component unmount
-      if (socketRef.current && roomCode) {
-        socketRef.current.emit('leave-room', { roomCode });
-      }
-
-      // Remove all socket listeners
-      if (socketRef.current) {
-        socketRef.current.off('participants-updated');
-        socketRef.current.off('participant-joined');
-        socketRef.current.off('participant-left');
-        socketRef.current.off('game-started');
-        socketRef.current.off('question-changed');
-        socketRef.current.off('answer-submitted');
-        socketRef.current.off('leaderboard-show');
-        socketRef.current.off('game-ended');
-        socketRef.current.off('room-deleted');
-        socketRef.current.off('room-restarted');
-      }
-    };
-  }, [roomCode, navigate, location]); // Removed myCharacterConfig to prevent re-join on outfit change
-
-  const startTimer = (seconds) => {
-    if (timerRef.current) clearInterval(timerRef.current);
-
-    setTimeLeft(seconds);
-    answerTimeRef.current = Date.now();
-
-    timerRef.current = setInterval(() => {
-      setTimeLeft(prev => {
-        // Play tick sound khi còn 5 giây
-        if (prev <= 5 && prev > 1) {
-          soundManager.play('tick');
-        }
-
-        if (prev <= 1) {
-          clearInterval(timerRef.current);
-          handleTimeout();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  };
-
-  const handleTimeout = () => {
-    // Host không làm gì cả
-    if (isHost) return;
-
-    // Mark as answered để không submit nữa
-    if (!hasAnswered) {
-      setHasAnswered(true);
     }
 
-    // Hiển thị đáp án đúng khi hết thời gian
-    setShowCorrectAnswer(true);
+    function reveal() {
+      if (host || phase !== 'playing') return;
+      clearInterval(timer);
+      clearInterval(progressTimer);
+      setShowCorrectAnswer(true);
+      const started = Date.now();
+      progressTimer = setInterval(() => {
+        const percent = Math.min(100, (Date.now() - started) / 30);
+        setNextQuestionProgress(percent);
+        if (percent === 100) clearInterval(progressTimer);
+      }, 50);
+    }
 
-    // Start progress bar và auto next
-    startNextQuestionProgress();
-  };
-
-  // Function để start progress bar và auto next question
-  const startNextQuestionProgress = () => {
-    // FIX: Get fresh room state directly from ref to avoid stale closure
-    const currentRoom = roomRef.current;
-
-    // Fallback to mode 'auto' if undefined, assuming user intent is auto when ambiguous
-    // This is safer than defaulting to 'manual' which breaks the flow
-    const currentMode = currentRoom?.mode || 'auto';
-    const currentRoomCode = roomCode;
-
-    console.log('[Progress] Starting 3s countdown. Mode:', currentMode, 'Room:', currentRoomCode);
-    const duration = 3000; // 3 giây
-    const interval = 50; // Update mỗi 50ms
-    const steps = duration / interval;
-    let currentStep = 0;
-
-    const progressInterval = setInterval(() => {
-      currentStep++;
-      setNextQuestionProgress((currentStep / steps) * 100);
-
-      if (currentStep >= steps) {
-        clearInterval(progressInterval);
-        setNextQuestionProgress(0);
-
-        // Check ref again just to be super safe
-        const freshRoom = roomRef.current;
-        const freshMode = freshRoom?.mode || currentMode;
-
-        console.log('[Progress Complete] Attempting auto-advance. Mode:', freshMode);
-
-        // Auto advance to next question in auto mode
-        // Only trigger if we're in auto mode (server will handle the progression)
-        if (freshMode === 'auto') {
-          console.log('[Auto Mode] Emitting auto-next-question event...');
-          const socket = getSocket();
-          if (socket && currentRoomCode) {
-            socket.emit('auto-next-question', { roomCode: currentRoomCode }, (response) => {
-              if (response?.error) {
-                console.error('[Auto-advance ERROR]:', response.error);
-              } else {
-                console.log('[Auto-advance SUCCESS]', response);
-              }
-            });
-          } else {
-            console.error('[Auto-advance] Socket or roomCode not available');
-          }
-        } else {
-          console.log('[Manual Mode] Waiting for host to advance manually');
+    function startTimer(seconds, elapsed) {
+      answerTimeRef.current = Date.now() - elapsed;
+      let previous;
+      const tick = () => {
+        const left = Math.max(0, Math.ceil(seconds - (Date.now() - answerTimeRef.current) / 1000));
+        if (left === previous) return;
+        previous = left;
+        setTimeLeft(left);
+        if (left > 0 && left <= 5) soundManager.play('tick');
+        if (left === 0) {
+          clearInterval(timer);
+          if (host) return;
+          setHasAnswered(true);
+          reveal();
+          // An unanswered player only receives the correct choice after expiry.
+          const current = index;
+          socket.emit('get-room-data', { roomCode }, data => {
+            if (active && current === index && data?.room?.currentQuestionIndex === current) {
+              setCurrentQuestion(data.quiz.questions[current]);
+            }
+          });
         }
-      }
-    }, interval);
-  };
+      };
+      timer = setInterval(tick, 200);
+      tick();
+    }
 
-  const handleAnswerSelect = (answer) => {
-    if (hasAnswered || gameStatus !== 'playing') return;
-
-    setSelectedAnswer(answer);
-    setHasAnswered(true);
-
-    const timeSpent = Date.now() - answerTimeRef.current;
-
-    const socket = getSocket();
-    socket.emit('submit-answer', {
-      roomCode,
-      questionIndex: currentQuestionIndex,
-      answer,
-      timeSpent
-    }, (response) => {
-      if (response.error) {
-        toast.error(response.error);
+    function restore(data) {
+      if (!data?.room || !data.quiz) {
+        toast.error(data?.error || 'Dữ liệu phòng không hợp lệ');
+        navigate(`/join-room?code=${roomCode}`, { replace: true });
         return;
       }
+      const next = data.room;
+      const changed = index !== next.currentQuestionIndex || phase !== next.status;
+      clearQuestion();
+      phase = next.status;
+      index = next.currentQuestionIndex;
+      host = !!data.isHost;
+      setIsHost(host);
+      setRoom(next);
+      setQuiz(data.quiz);
+      setGameStatus(phase);
+      setParticipants(next.participants);
+      setCurrentQuestionIndex(index);
+      setAnsweredCount(data.answeredCount || 0);
+      if (data.leaderboard) setLeaderboard(data.leaderboard);
+      setShowCountdown(false);
+      setPlayerName(next.participants.find(p => p.socketId === socket.id)?.displayName || displayName);
+      if (phase !== 'playing') return;
+      setCurrentQuestion(data.quiz.questions[index]);
+      setSelectedAnswer(data.choice?.answer ?? null);
+      setAnswerResult(data.choice || null);
+      setHasAnswered(!!data.choice);
+      if (changed && !host && index > 0 && index % 3 === 0) setShowMeme(true);
+      startTimer(next.settings.timePerQuestion, data.elapsed || 0);
+      if (data.choice && data.totalParticipants === data.answeredCount) reveal();
+    }
 
-      // Lưu result để hiển thị trong UI thay vì toast
-      setAnswerResult({
-        isCorrect: response.isCorrect,
-        points: response.points,
-        correctAnswer: response.correctAnswer
+    function sync() {
+      const id = ++revision;
+      socket.timeout(10000).emit('get-room-data', { roomCode }, (err, data) => {
+        if (!active || id !== revision) return;
+        if (err) return toast.error('Chưa tải được câu hỏi. Vui lòng kiểm tra kết nối.');
+        restore(data);
       });
+    }
+    syncRef.current = sync;
 
-      if (response.isCorrect) {
-        soundManager.play('correct');
-      } else {
-        soundManager.play('wrong');
+    // Socket IDs change on reconnect. Rejoin for every connection and read the
+    // authoritative score, answer and remaining time, including any missed events.
+    function joinRoom() {
+      const id = ++revision;
+      socket.timeout(12000).emit('join-room', {
+        roomCode, displayName: displayName || 'Người chơi', characterConfig: readOutfit(),
+        resume: !!resumeToken, resumeToken
+      }, (err, data) => {
+        if (!active || id !== revision) return;
+        if (err) {
+          if (socket.connected) toast.error('Chưa nhận được phản hồi từ phòng. Vui lòng tải lại.');
+          return;
+        }
+        if (data?.success) {
+          resumeToken = data.resumeToken || resumeToken || 'member';
+          sessionStorage.setItem(key, resumeToken);
+        }
+        restore(data);
+      });
+    }
+
+    const handlers = {
+      connect: joinRoom,
+      'participants-updated': data => {
+        setParticipants(data.participants);
+        if (data.answeredCount != null) setAnsweredCount(data.answeredCount);
+        if (host) {
+          socket.emit('get-leaderboard', { roomCode }, result => {
+            if (active && result.success) setLeaderboard(result.leaderboard);
+          });
+        }
+      },
+      'participant-joined': data => {
+        soundManager.play('join');
+        toast.info(`${data.displayName} đã tham gia phòng`);
+      },
+      'game-started': data => {
+        soundManager.play('start');
+        setLeaderboard(data.leaderboard || []);
+        setShowCountdown(true);
+      },
+      'question-changed': data => {
+        if (!data.isFinished) sync();
+      },
+      'answer-submitted': data => {
+        if (data.questionIndex != null && data.questionIndex !== index) return;
+        setAnsweredCount(data.answeredCount);
+        setLeaderboard(data.leaderboard);
+        if (data.answeredCount === data.totalParticipants) {
+          clearTimeout(revealTimer);
+          revealTimer = setTimeout(reveal, 500);
+        }
+      },
+      'leaderboard-show': data => {
+        setLeaderboard(data.leaderboard);
+        setShowLeaderboard(true);
+      },
+      'game-ended': data => {
+        ++revision;
+        phase = 'finished';
+        clearQuestion();
+        setShowCountdown(false);
+        soundManager.play('finish');
+        soundManager.stopMusic();
+        setGameStatus('finished');
+        setLeaderboard(data.leaderboard);
+        toast.success('Trò chơi kết thúc!');
+      },
+      'room-deleted': () => {
+        sessionStorage.removeItem(key);
+        toast.error('Phòng đã bị xóa bởi host');
+        navigate(token ? '/myquizzes' : '/');
+      },
+      'room-restarted': data => {
+        toast.info(data.message);
+        clearQuestion();
+        setLeaderboard([]);
+        setShowCountdown(false);
+        phase = 'waiting';
+        index = 0;
+        setCurrentQuestionIndex(0);
+        setGameStatus(phase);
+        setParticipants([]);
+        setRoom(data.room);
+        soundManager.stopBackgroundMusic();
+        if (!host) joinRoom();
       }
+    };
+    for (const [event, listener] of Object.entries(handlers)) socket.on(event, listener);
+    if (socket.connected) joinRoom();
+    return () => {
+      active = false;
+      ++sequenceRef.current;
+      syncRef.current = null;
+      clearInterval(timer);
+      clearInterval(progressTimer);
+      clearTimeout(revealTimer);
+      clearTimeout(intervalBoardRef.current);
+      for (const [event, listener] of Object.entries(handlers)) socket.off(event, listener);
+      if (socket.connected) socket.emit('leave-room', { roomCode });
+      soundManager.stopBackgroundMusic();
+    };
+  }, [roomCode, navigate, location]);
 
-      // Auto mode: hiện leaderboard sau mỗi X câu
-      if (room.mode === 'auto' &&
-        (currentQuestionIndex + 1) % room.settings.showLeaderboardEvery === 0) {
-        setTimeout(() => {
-          loadLeaderboard();
-          setShowLeaderboard(true);
+  const handleAnswerSelect = answer => {
+    if (hasAnswered || gameStatus !== 'playing') return;
+    const socket = getSocket();
+    if (!socket.connected) return toast.error('Đang kết nối lại phòng…');
+    const seq = sequenceRef.current;
+    setSelectedAnswer(answer);
+    setHasAnswered(true);
+    socket.timeout(8000).emit('submit-answer', {
+      roomCode, questionIndex: currentQuestionIndex, round: room.startedAt, answer,
+      timeSpent: Math.max(0, Date.now() - answerTimeRef.current)
+    }, (err, result) => {
+      if (seq !== sequenceRef.current) return;
+      if (err || result?.error) {
+        toast.error(result?.error || 'Chưa nhận được kết quả. Đang đồng bộ lại…');
+        if (socket.connected) syncRef.current?.();
+        return;
+      }
+      setAnswerResult(result);
+      soundManager.play(result.isCorrect ? 'correct' : 'wrong');
+      if (room.mode === 'auto' && (currentQuestionIndex + 1) % room.settings.showLeaderboardEvery === 0) {
+        intervalBoardRef.current = setTimeout(() => {
+          if (seq === sequenceRef.current) setShowLeaderboard(true);
         }, 2000);
       }
     });
@@ -581,7 +348,7 @@ export default function MultiplayerRoom() {
 
   const handleNextQuestion = () => {
     const socket = getSocket();
-    socket.emit('next-question', { roomCode }, (response) => {
+    socket.emit('next-question', { roomCode, questionIndex: currentQuestionIndex, round: room.startedAt }, (response) => {
       if (response.error) {
         toast.error(response.error);
       }
@@ -607,64 +374,26 @@ export default function MultiplayerRoom() {
   };
 
   const handleRestartRoom = () => {
-    const socket = getSocket();
-    socket.emit('restart-room', { roomCode }, (response) => {
-      if (response?.error) {
-        toast.error(response.error);
-      } else {
-        toast.success('Đã làm mới phòng để bắt đầu lượt mới!');
-        setGameStatus('waiting');
-        setCurrentQuestionIndex(0);
-        setParticipants(response.room?.participants || []);
-        setShowLeaderboard(false);
-        setSelectedAnswer(null);
-        setHasAnswered(false);
-        setAnsweredCount(0);
-        setAnswerResult(null);
-        setShowCorrectAnswer(false);
-        setNextQuestionProgress(0);
-        if (response.room) {
-          setRoom(response.room);
-        }
-        soundManager.stopBackgroundMusic();
-      }
+    getSocket().emit('restart-room', { roomCode }, response => {
+      if (response?.error) toast.error(response.error);
     });
   };
 
-  const handleLeaveRoom = () => {
-    // Stop background music
-    soundManager.stopBackgroundMusic();
-
-    // Emit leave-room để server xóa participant
-    if (socketRef.current && roomCode) {
-      socketRef.current.emit('leave-room', { roomCode });
-
-      // Remove listeners
-      socketRef.current.off('participants-updated');
-      socketRef.current.off('participant-joined');
-      socketRef.current.off('participant-left');
-      socketRef.current.off('game-started');
-      socketRef.current.off('question-changed');
-      socketRef.current.off('answer-submitted');
-      socketRef.current.off('leaderboard-show');
-      socketRef.current.off('game-ended');
-      socketRef.current.off('room-deleted');
-    }
-    navigate('/myquizzes');
-  };
+  const handleLeaveRoom = () => navigate(getAuthToken() ? '/myquizzes' : '/');
 
   const handleDeleteRoom = async () => {
     try {
       const token = localStorage.getItem('token');
       const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5002';
 
-      await fetch(`${API_URL}/api/rooms/${roomCode}`, {
+      const response = await fetch(`${API_URL}/api/rooms/${roomCode}`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${token}`
         }
       });
 
+      if (!response.ok) throw new Error();
       // Stop background music
       soundManager.stopBackgroundMusic();
 
@@ -680,15 +409,6 @@ export default function MultiplayerRoom() {
       toast.error('Lỗi khi xóa phòng');
       console.error(error);
     }
-  };
-
-  const loadLeaderboard = () => {
-    const socket = getSocket();
-    socket.emit('get-leaderboard', { roomCode }, (response) => {
-      if (response.success) {
-        setLeaderboard(response.leaderboard);
-      }
-    });
   };
 
   // NEW: Thêm hàm xử lý xóa participant (Chỉ Host)
@@ -738,28 +458,6 @@ export default function MultiplayerRoom() {
     console.log('[Character Save] Complete - NO NAVIGATION');
     // Close modal is handled by CharacterCustomizerModal component
     // No navigation should occur here
-  };
-
-  const handleCountdownComplete = () => {
-    setShowCountdown(false);
-
-    if (pendingGameData) {
-      const { room, quiz } = pendingGameData;
-      setRoom(room);
-      setQuiz(quiz);
-      setGameStatus('playing');
-      setCurrentQuestionIndex(0);
-
-      // Bắt đầu nhạc nền khi vào game
-      soundManager.startMusic();
-
-      if (quiz.questions && quiz.questions.length > 0) {
-        setCurrentQuestion(quiz.questions[0]);
-        const timePerQ = room.settings?.timePerQuestion || 30;
-        startTimer(timePerQ);
-        toast.success('Trò chơi bắt đầu!');
-      }
-    }
   };
 
   if (!room || !quiz) {
@@ -1070,6 +768,31 @@ export default function MultiplayerRoom() {
         {/* Host Dashboard - Hiển thị khi Host đang chơi và chưa hiện leaderboard cuối game */}
         {
           gameStatus === 'playing' && isHost && (
+            <>
+              {/* Host Controls (Manual Mode) */}
+              {isHost && room.mode === 'manual' && (
+                <div className="mt-6 bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 flex flex-wrap gap-3 justify-center">
+                  <button
+                    onClick={handleNextQuestion}
+                    className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold shadow-md hover:shadow-lg transition"
+                  >
+                    ➡️ Câu tiếp theo
+                  </button>
+                  <button
+                    onClick={handleShowLeaderboard}
+                    className="px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 font-semibold shadow-md hover:shadow-lg transition"
+                  >
+                    <FontAwesomeIcon icon={faTrophy} className="mr-2" />
+                    Bảng xếp hạng
+                  </button>
+                  <button
+                    onClick={handleEndGame}
+                    className="px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow-md hover:shadow-lg transition"
+                  >
+                    🏁 Kết thúc
+                  </button>
+                </div>
+              )}
             <HostGameHUD
               room={room}
               quiz={quiz}
@@ -1085,10 +808,8 @@ export default function MultiplayerRoom() {
                 setIsMuted(newMuted);
                 toast.info(newMuted ? 'Đã tắt âm thanh' : 'Đã bật âm thanh');
               }}
-              onNextQuestion={handleNextQuestion} // Added for Host controls
-              onShowLeaderboard={handleShowLeaderboard} // Added for Host controls
-              onEndGame={handleEndGame} // Added for Host controls
             />
+            </>
           )
         }
 
@@ -1136,7 +857,7 @@ export default function MultiplayerRoom() {
                   {/* Options */}
                   <div className="grid grid-cols-1 gap-4">
                     {currentQuestion?.options?.map((option, index) => {
-                      const isCorrect = option === currentQuestion.answer;
+                      const isCorrect = option === (answerResult?.correctAnswer || currentQuestion.answer);
                       const isSelected = option === selectedAnswer;
 
                       let buttonClass = "relative w-full p-5 border-2 rounded-xl text-left font-medium transition-all duration-300 flex items-center gap-4";
@@ -1280,30 +1001,7 @@ export default function MultiplayerRoom() {
                 </div>
               </div>
 
-              {/* Host Controls (Manual Mode) */}
-              {isHost && room.mode === 'manual' && (
-                <div className="mt-6 bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 flex flex-wrap gap-3 justify-center">
-                  <button
-                    onClick={handleNextQuestion}
-                    className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold shadow-md hover:shadow-lg transition"
-                  >
-                    ➡️ Câu tiếp theo
-                  </button>
-                  <button
-                    onClick={handleShowLeaderboard}
-                    className="px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 font-semibold shadow-md hover:shadow-lg transition"
-                  >
-                    <FontAwesomeIcon icon={faTrophy} className="mr-2" />
-                    Bảng xếp hạng
-                  </button>
-                  <button
-                    onClick={handleEndGame}
-                    className="px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow-md hover:shadow-lg transition"
-                  >
-                    🏁 Kết thúc
-                  </button>
-                </div>
-              )}
+
             </div>
           )
         }
@@ -1315,8 +1013,8 @@ export default function MultiplayerRoom() {
           gameStatus === 'finished' && !isHost && (
             <PlayerResultSummary
               playerData={{
-                ...(leaderboard.find(p => p.displayName === (location.state?.displayName || '')) || {
-                  displayName: location.state?.displayName || 'Me',
+                ...(leaderboard.find(p => p.displayName === playerName) || {
+                  displayName: playerName,
                   score: 0,
                   correctAnswers: 0
                 }),

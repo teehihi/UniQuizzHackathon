@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const Room = require('../models/Room');
-const Deck = require('../models/Deck');
+const { ARCHIVE_MS, participants } = require('../services/roomState');
 const jwt = require('jsonwebtoken');
 const { restoreRoomIfMissing, restoreMyRoomsIfMissing, deleteRoomPermanently } = require('../services/roomPersistenceService');
 
@@ -31,8 +31,7 @@ router.get('/:roomCode', async (req, res) => {
     await restoreRoomIfMissing(upperCode);
 
     const room = await Room.findOne({ roomCode: upperCode })
-      .populate('quizId')
-      .populate('hostId', 'email fullName');
+      .select('roomCode hostId status');
     
     if (!room) {
       return res.status(404).json({ message: 'Không tìm thấy phòng' });
@@ -51,7 +50,8 @@ router.get('/:roomCode/leaderboard', async (req, res) => {
     const RoomLeaderboard = require('../models/RoomLeaderboard');
 
     // 1. Thử lấy từ collection RoomLeaderboard (TTL 15 ngày)
-    let doc = await RoomLeaderboard.findOne({ roomCode }).sort({ createdAt: -1 });
+    const doc = await RoomLeaderboard.findOne({ roomCode, createdAt: { $gt: new Date(Date.now() - ARCHIVE_MS) } })
+      .sort({ createdAt: -1 });
 
     if (!doc) {
       // 2. Fallback sang Room document
@@ -184,7 +184,7 @@ router.post('/:roomCode/reset-participants', verifyToken, async (req, res) => {
 // GET all rooms (for debugging)
 router.get('/debug/all', verifyToken, async (req, res) => {
   try {
-    const rooms = await Room.find({})
+    const rooms = await Room.find({ hostId: req.userId })
       .populate('hostId', 'email fullName')
       .populate('quizId', 'title')
       .sort({ createdAt: -1 })
@@ -208,10 +208,10 @@ router.get('/debug/all', verifyToken, async (req, res) => {
 });
 
 // CLEANUP DUPLICATE PARTICIPANTS - Xóa participants trùng lặp trong một room
-router.post('/:roomCode/cleanup-duplicates', async (req, res) => {
+router.post('/:roomCode/cleanup-duplicates', verifyToken, async (req, res) => {
   try {
     const { roomCode } = req.params;
-    const room = await Room.findOne({ roomCode: roomCode.toUpperCase() });
+    const room = await Room.findOne({ roomCode: roomCode.toUpperCase(), hostId: req.userId });
     
     if (!room) {
       return res.status(404).json({ message: 'Không tìm thấy phòng' });
@@ -240,7 +240,7 @@ router.post('/:roomCode/cleanup-duplicates', async (req, res) => {
     const io = req.app.get('io');
     if (io) {
       io.to(roomCode.toUpperCase()).emit('participants-updated', {
-        participants: room.participants,
+        participants: participants(room),
         count: room.participants.length
       });
     }

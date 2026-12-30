@@ -11,6 +11,12 @@ def exercise(browser, case):
     quiz = deck(token)
     host = page_for(browser)
     guest = page_for(browser, 390, 844, True)
+    links = []
+    def intercept(ws):
+        upstream = ws.connect_to_server()
+        links.append((ws, upstream))
+    if case == 'reconnect':
+        guest.route_web_socket('**/socket.io/**', intercept)
     try:
         login(host, email, password)
         host.locator('select').first.select_option(quiz['_id'])
@@ -19,7 +25,9 @@ def exercise(browser, case):
             host.locator('input[value=manual]').check()
         if case == 'interval':
             host.locator('input[type=number]').nth(1).fill('1')
-        if case == 'resume':
+        if case == 'timeout':
+            host.locator('input[type=number]').first.fill('10')
+        if case in ('resume', 'reconnect'):
             host.locator('input[type=checkbox]').last.uncheck()
         host.get_by_role('button', name='Tạo phòng', exact=True).click()
         host.wait_for_url(re.compile(r'/room/[A-Z0-9]{6}$'))
@@ -37,16 +45,35 @@ def exercise(browser, case):
         start.click()
         first = guest.get_by_role('button', name=re.compile(r'Đúng 1$'))
         first.wait_for()
-        first.tap()
-        expect(host.get_by_text('100%', exact=True).first).to_be_visible()
-        print(case, 'host progress 100%, Q1 overflow', overflow(guest))
+        if case != 'timeout':
+            first.tap()
+            expect(host.get_by_text('100%', exact=True).first).to_be_visible()
+            print(case, 'host progress 100%, Q1 overflow', overflow(guest))
+        else:
+            expect(first).to_be_disabled(timeout=12000)
+            print(case, 'first question timed out')
+        if case == 'reconnect':
+            assert len(links) == 1
+            guest.context.set_offline(True)
+            for end in links[0]:
+                end.close(code=1001, reason='QA temporary loss')
+            host.get_by_text('2/2', exact=True).first.wait_for(timeout=8000)
+            guest.context.set_offline(False)
+        if case == 'host':
+            host.reload()
+            host.get_by_text('Khách QA', exact=True).first.wait_for()
+
         if manual:
             host.get_by_role('button', name=re.compile('Câu tiếp theo')).click(timeout=4000)
         if case == 'resume':
             guest.reload()
             expect(first).to_be_disabled(timeout=2500)
-        second = guest.get_by_role('button', name=re.compile(r'Sai 2$'))
-        second.wait_for(timeout=8500)
+        choice = 'Đúng 2$' if case == 'timeout' else 'Sai 2$'
+        second = guest.get_by_role('button', name=re.compile(choice))
+        second.wait_for(timeout=11000)
+        if case == 'reconnect':
+            assert len(links) >= 2
+            print('Genuine Socket.IO reconnects', len(links)-1)
         expect(host.get_by_text('2/2', exact=True).first).to_be_visible()
         second.tap()
         expect(host.get_by_text('100%', exact=True).first).to_be_visible()
@@ -60,7 +87,16 @@ def exercise(browser, case):
         print(case, 'host / guest score', score, 'final overflow', overflow(guest))
         assert not host.errors and not guest.errors, (host.errors, guest.errors)
         top = request('/rooms/' + code + '/leaderboard')['rankings'][0]
-        assert top['score'] == score and top['correctAnswers'] == 1 and top['totalAnswers'] == 2
+        assert top['score'] == score and top['correctAnswers'] == 1
+        assert top['totalAnswers'] == (1 if case == 'timeout' else 2)
+        if case == 'host':
+            host.get_by_role('button', name='Bắt đầu lượt mới').click()
+            expect(start).to_be_enabled()
+            host.get_by_text('Khách QA', exact=True).first.wait_for()
+            start.click()
+            first.wait_for()
+            expect(first).to_be_enabled()
+            expect(host.get_by_text('0%', exact=True).first).to_be_visible()
     except Exception:
         for who, p in [('host', host), ('guest', guest)]:
             print(case, who, p.url.split('/')[-2], p.errors)
@@ -73,7 +109,7 @@ def exercise(browser, case):
 if __name__ == '__main__':
     failures = []
     with local_stack(), chromium() as browser:
-        for case in sys.argv[1:] or ['auto', 'manual', 'resume', 'interval']:
+        for case in sys.argv[1:] or ['auto', 'manual', 'resume', 'interval', 'reconnect', 'host', 'timeout']:
             try:
                 exercise(browser, case)
                 print('PASS', case)

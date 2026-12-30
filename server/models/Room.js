@@ -15,6 +15,7 @@ const ParticipantSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  resumeHash: String,
   socketId: {
     type: String,
     default: null // Track socket connection
@@ -28,6 +29,7 @@ const ParticipantSchema = new mongoose.Schema({
     answer: String,
     isCorrect: Boolean,
     answeredAt: Date,
+    points: Number,
     timeSpent: Number // milliseconds
   }],
   joinedAt: {
@@ -42,7 +44,7 @@ const ParticipantSchema = new mongoose.Schema({
     type: Object,
     default: {} // Stores skin, face, hair, etc.
   }
-});
+}, { toJSON: { transform: (_, value) => { delete value.resumeHash; return value; } } });
 
 const RoomSchema = new mongoose.Schema({
   roomCode: {
@@ -93,6 +95,8 @@ const RoomSchema = new mongoose.Schema({
   startedAt: {
     type: Date
   },
+  questionStartedAt: Date,
+  advanceAt: Date,
   finishedAt: {
     type: Date
   },
@@ -111,7 +115,7 @@ const RoomSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   }
-});
+}, { optimisticConcurrency: true });
 
 // BẢO VỆ TUYỆT ĐỐI: KHÔNG DÙNG TTL INDEX - PHÒNG TỒN TẠI VĨNH VIỄN
 // Chặn mọi hành vi Room.deleteMany xóa hàng loạt (từ cronjob ngầm hay code cũ)

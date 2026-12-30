@@ -7,13 +7,13 @@ let socket = null;
 
 export const initSocket = (token = null) => {
   // Nếu đã có socket connected, reuse nó
-  if (socket?.connected) {
+  if (socket?.connected && socket.auth.token === (token || 'guest')) {
     console.log('♻️ Reusing existing socket:', socket.id);
     return socket;
   }
 
   // Nếu có socket nhưng disconnected, disconnect hoàn toàn
-  if (socket && !socket.connected) {
+  if (socket) {
     console.log('🔌 Cleaning up disconnected socket');
     socket.removeAllListeners();
     socket.disconnect();
@@ -29,7 +29,7 @@ export const initSocket = (token = null) => {
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionDelay: 1000,
-    reconnectionAttempts: 5,
+    reconnectionAttempts: Infinity,
     autoConnect: true
   });
 
