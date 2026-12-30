@@ -1,7 +1,7 @@
 // client/src/pages/FlashcardPage.jsx
 // ⭐️ PHIÊN BẢN ĐÚNG (CÓ THỂ MỞ CẢ 2 LOẠI) ⭐️
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import Header from "../components/Header.jsx";
@@ -9,31 +9,9 @@ import Footer from "../components/Footer.jsx";
 import SEOHead, { getFlashcardMeta, getTopicMeta } from "../components/SEOHead";
 import api from "../api.js";
 
-// --- API FUNCTIONS (SAO CHÉP TỪ TOPICDETAILSPAGE) ---
+import { getAuthToken } from '../utils/auth';
+import { API_ENDPOINTS } from '../config/api';
 
-// API 1: Lấy Flashcard Set (từ file) - Thử public trước
-const fetchFlashcardSetById = async (setId) => {
-  try {
-    // Thử fetch public flashcard set trước (không cần token)
-    const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5002'}/api/flashcards/public/${setId}`);
-    if (response.ok) {
-      return await response.json();
-    }
-    // Nếu không phải public, thử với token
-    const authResponse = await api.get(`/flashcards/${setId}`);
-    return authResponse.data;
-  } catch (error) {
-    throw error;
-  }
-};
-
-// API 2: Lấy Topic (từ vựng)
-const fetchTopicById = async (topicId) => {
-  const response = await api.get(`/topics/${topicId}`);
-  return response.data;
-};
-
-// ⭐️ HÀM HỢP NHẤT DỮ LIỆU (CHUẨN HÓA) ⭐️
 const normalizeData = (data) => {
   if (data && data.words) {
     // Logic cho Topic
@@ -65,27 +43,19 @@ const normalizeData = (data) => {
 };
 
 // ⭐️ HÀM GỌI DỮ LIỆU CHUNG ⭐️
-const fetchCombinedData = async (id) => {
+// A share link is usable without an account. Never fire the authenticated
+// topic request first: an anonymous 401 would redirect before the public lookup.
+async function fetchCombinedData(id, signal) {
+  const response = await fetch(API_ENDPOINTS.FLASHCARD_PUBLIC(id), { signal });
+  if (response.ok) return normalizeData(await response.json());
+  if (response.status !== 404 || !getAuthToken()) return null;
   try {
-    // 1. Thử tải dưới dạng Topic trước
-    const topicData = await fetchTopicById(id);
-    return normalizeData(topicData);
-  } catch (topicError) {
-    const status = topicError.response?.status;
-    if (status === 404 || status === 403) {
-      // 2. Nếu 404, thử tải dưới dạng Flashcard Set
-      try {
-        const setData = await fetchFlashcardSetById(id);
-        return normalizeData(setData);
-      } catch (setError) {
-        throw setError; // Ném lỗi của API thứ 2
-      }
-    }
-    throw topicError; // Ném lỗi của API thứ 1 (nếu là 401, 500...)
+    return normalizeData((await api.get('/topics/' + id, { signal })).data);
+  } catch (error) {
+    if (![403, 404].includes(error.response?.status)) throw error;
+    return normalizeData((await api.get('/flashcards/' + id, { signal })).data);
   }
-};
-
-// --------------------------------------------------------------------------------
+}
 
 function FlashcardPage() {
   // ⭐️ SỬA 1: Dùng { id } để khớp với Route /flashcard/:id
@@ -99,26 +69,32 @@ function FlashcardPage() {
   const [cardKey, setCardKey] = useState(0); // For animation reset
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const limit = setTimeout(() => controller.abort(), 20000);
+    let active = true;
     const loadData = async () => {
       setIsLoading(true);
       try {
-        // ⭐️ SỬA 3: Gọi hàm fetchCombinedData
-        const data = await fetchCombinedData(id);
-
-        if (!data || !data.items || data.items.length === 0) {
-          setItemData(null);
-        } else {
-          setItemData(data);
-        }
-      } catch (error) {
-        console.error("Lỗi khi tải dữ liệu flashcard:", error);
-        navigate("/flashcard-hub"); // Quay về Hub nếu lỗi
+        const data = await fetchCombinedData(id, signal);
+        if (!active) return;
+        setItemData(data);
+        setCurrentIndex(0);
+        setIsFlipped(false);
+      } catch {
+        if (active) setItemData(null);
       } finally {
-        setIsLoading(false);
+        clearTimeout(limit);
+        if (active) setIsLoading(false);
       }
     };
     loadData();
-  }, [id, navigate]); // ⭐️ SỬA 5: Dùng 'id'
+    return () => {
+      active = false;
+      clearTimeout(limit);
+      controller.abort();
+    };
+  }, [id]);
 
   // Keyboard shortcuts - PHẢI ĐẶT TRƯỚC EARLY RETURNS
   useEffect(() => {

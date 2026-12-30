@@ -65,7 +65,7 @@ export default function QuizCard({ quiz, onDelete, onPublicToggle }) {
             {quiz.title}
           </h4>
           <div className="ml-2">
-            <ShareButton quiz={{ _id: quiz.id, title: quiz.title }} type="quiz" />
+            <ShareButton quiz={{ _id: quiz.id, title: quiz.title }} type="quiz" isPublic={isPublic} />
           </div>
         </div>
         

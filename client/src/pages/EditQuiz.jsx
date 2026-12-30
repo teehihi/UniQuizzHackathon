@@ -224,6 +224,11 @@ export default function EditQuiz() {
         toast.error(`Câu hỏi số ${i + 1} có phương án lựa chọn bị để trống.`);
         return false;
       }
+      if (new Set(q.options.map(opt => opt.trim())).size !== q.options.length) {
+        scrollToQuestion(i);
+        setError('Câu hỏi số ' + (i + 1) + ' có lựa chọn trùng nhau.');
+        return false;
+      }
       if (!q.answer || !q.options.includes(q.answer)) {
         scrollToQuestion(i);
         setError(`Vui lòng chọn 1 đáp án đúng hợp lệ cho câu hỏi số ${i + 1}.`);

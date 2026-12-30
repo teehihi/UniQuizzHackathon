@@ -28,6 +28,15 @@ const Voice = require('./models/voice');
 const Lecture = require('./models/Lecture');
 
 const router = express.Router();
+const { cleanQuestions } = require('./utils/quizInput');
+const publicSearch = require('./routes/publicSearch');
+
+for (const key of ['id', 'topicId']) {
+  router.param(key, (req, res, next, id) => {
+    if (!mongoose.isObjectIdOrHexString(id)) return res.status(400).json({ message: 'Mã tài liệu không hợp lệ.' });
+    next();
+  });
+}
 
 /* =======================================================
    1. MIDDLEWARE CHECK TOKEN
@@ -357,37 +366,10 @@ router.post('/decks', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'Bộ quiz phải có ít nhất 1 câu hỏi.' });
     }
 
-    const cleanedQuestions = questions.map((q, idx) => {
-      const qText = String(q.question || '').trim();
-      const opts = Array.isArray(q.options)
-        ? q.options.map((o) => String(o || '').trim()).filter((o) => o.length > 0)
-        : [];
-      let ans = String(q.answer || '').trim();
-
-      if (!qText) {
-        throw new Error(`Câu hỏi số ${idx + 1} chưa có nội dung.`);
-      }
-      if (opts.length < 2) {
-        throw new Error(`Câu hỏi số ${idx + 1} phải có ít nhất 2 phương án lựa chọn.`);
-      }
-
-      if (!ans) {
-        ans = opts[0];
-      } else if (!opts.includes(ans)) {
-        const letterIndex = ans.length === 1 ? ans.toUpperCase().charCodeAt(0) - 65 : -1;
-        if (letterIndex >= 0 && letterIndex < opts.length) {
-          ans = opts[letterIndex];
-        } else {
-          ans = opts[0];
-        }
-      }
-
-      return {
-        question: qText,
-        options: opts,
-        answer: ans,
-      };
-    });
+    if (isPublic !== undefined && typeof isPublic !== 'boolean') {
+      return res.status(400).json({ message: 'Trạng thái chia sẻ không hợp lệ.' });
+    }
+    const cleanedQuestions = cleanQuestions(questions);
 
     const deck = new Deck({
       title: title.trim(),
@@ -473,37 +455,10 @@ router.put('/decks/:id', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'Bộ quiz phải có ít nhất 1 câu hỏi.' });
     }
 
-    const cleanedQuestions = questions.map((q, idx) => {
-      const qText = String(q.question || '').trim();
-      const opts = Array.isArray(q.options)
-        ? q.options.map((o) => String(o || '').trim()).filter((o) => o.length > 0)
-        : [];
-      let ans = String(q.answer || '').trim();
-
-      if (!qText) {
-        throw new Error(`Câu hỏi số ${idx + 1} chưa có nội dung.`);
-      }
-      if (opts.length < 2) {
-        throw new Error(`Câu hỏi số ${idx + 1} phải có ít nhất 2 phương án lựa chọn.`);
-      }
-
-      if (!ans) {
-        ans = opts[0];
-      } else if (!opts.includes(ans)) {
-        const letterIndex = ans.length === 1 ? ans.toUpperCase().charCodeAt(0) - 65 : -1;
-        if (letterIndex >= 0 && letterIndex < opts.length) {
-          ans = opts[letterIndex];
-        } else {
-          ans = opts[0];
-        }
-      }
-
-      return {
-        question: qText,
-        options: opts,
-        answer: ans,
-      };
-    });
+    if (isPublic !== undefined && typeof isPublic !== 'boolean') {
+      return res.status(400).json({ message: 'Trạng thái chia sẻ không hợp lệ.' });
+    }
+    const cleanedQuestions = cleanQuestions(questions);
 
     deck.title = title.trim();
     if (courseCode !== undefined) {
@@ -528,7 +483,8 @@ router.put('/decks/:id', verifyToken, async (req, res) => {
 // UPDATE DECK PUBLIC STATUS
 router.patch('/decks/:id/public', verifyToken, async (req, res) => {
   try {
-    const { isPublic } = req.body;
+    const { isPublic } = req.body || {};
+    if (typeof isPublic !== 'boolean') return res.status(400).json({ message: 'Trạng thái chia sẻ không hợp lệ.' });
     
     const deck = await Deck.findOne({
       _id: req.params.id,
@@ -586,9 +542,9 @@ router.get('/topics', verifyToken, async (req, res) => {
 
 router.get('/topics/:id', verifyToken, async (req, res) => {
   try {
-    const topic = await Topic.findById(req.params.id);
+    const topic = await Topic.findOne({ _id: req.params.id, $or: [{ isSystem: true }, { author: req.userId }] });
 
-    if (!topic || (!topic.isSystem && topic.author.toString() !== req.userId))
+    if (!topic)
       return res.status(404).json({ message: 'Không có quyền truy cập' });
 
     res.json(topic);
@@ -754,25 +710,21 @@ router.post('/flashcards/generate', verifyToken, upload.single('file'), async (r
 router.post('/flashcards', verifyToken, async (req, res) => {
   console.log('Đã nhận request POST /api/flashcards...');
   try {
-    const { title, courseCode, flashcards } = req.body;
-    if (!title) return res.status(400).json({ message: 'Thiếu title' });
-    if (!Array.isArray(flashcards) || flashcards.length === 0) {
-      return res.status(400).json({ message: 'Thiếu flashcards' });
+    const { title, courseCode = '', flashcards } = req.body || {};
+    if (typeof title !== 'string' || !title.trim() || typeof courseCode !== 'string') {
+      return res.status(400).json({ message: 'Tiêu đề hoặc mã học phần không hợp lệ.' });
     }
-    const cleaned = flashcards
-      .filter(fc => fc && fc.front && fc.back)
-      .map(fc => ({
-        front: String(fc.front).trim(),
-        back: String(fc.back).trim(),
-        hint: fc.hint ? String(fc.hint).trim() : undefined,
-        tags: Array.isArray(fc.tags) ? fc.tags.map(String) : undefined
-      }));
-
-    const setDoc = await FlashcardSet.create({ 
-        title, 
-        courseCode: courseCode || '', 
-        flashcards: cleaned, 
-        userId: req.userId 
+    if (!Array.isArray(flashcards) || !flashcards.length || flashcards.some(fc =>
+      typeof fc?.front !== 'string' || !fc.front.trim() || typeof fc.back !== 'string' || !fc.back.trim())) {
+      return res.status(400).json({ message: 'Vui lòng nhập đủ hai mặt của mỗi thẻ.' });
+    }
+    const cleaned = flashcards.map(fc => ({
+      front: fc.front.trim(), back: fc.back.trim(),
+      hint: typeof fc.hint === 'string' ? fc.hint.trim() : undefined,
+      tags: Array.isArray(fc.tags) ? fc.tags.filter(tag => typeof tag === 'string') : undefined
+    }));
+    const setDoc = await FlashcardSet.create({
+      title: title.trim(), courseCode: courseCode.trim(), flashcards: cleaned, userId: req.userId
     });
     console.log(' Tạo flashcard set thủ công thành công! ID:', setDoc._id);
     return res.status(201).json(setDoc);
@@ -804,14 +756,7 @@ router.get('/flashcards', verifyToken, async (req, res) => {
 // Chi tiết 1 set
 router.get('/flashcards/:id', verifyToken, async (req, res) => {
     try {
-        const setId = req.params.id;
-        
-        const currentUserId = new mongoose.Types.ObjectId(req.userId);
-
-        // Đảm bảo chỉ lấy của user hiện tại
-        const set = await FlashcardSet.findOne({ 
-            _id: setId, 
-        });
+        const set = await FlashcardSet.findOne({ _id: req.params.id, userId: req.userId });
 
         if (!set) {
             return res.status(404).json({ message: 'Không tìm thấy bộ Flashcard này.' });
@@ -845,7 +790,8 @@ router.get('/flashcards/public/:id', async (req, res) => {
 // UPDATE FLASHCARD SET PUBLIC STATUS
 router.patch('/flashcards/:id/public', verifyToken, async (req, res) => {
   try {
-    const { isPublic } = req.body;
+    const { isPublic } = req.body || {};
+    if (typeof isPublic !== 'boolean') return res.status(400).json({ message: 'Trạng thái chia sẻ không hợp lệ.' });
     
     const set = await FlashcardSet.findOne({
       _id: req.params.id,
@@ -1305,141 +1251,9 @@ router.get('/debug/models', async (req, res) => {
    11. SEARCH ROUTES - TÌM KIẾM QUIZ CÔNG KHAI
 ======================================================= */
 
-// Tìm kiếm Quiz (Deck) công khai
-router.get('/search/quizzes', async (req, res) => {
-  try {
-    const { q, courseCode, limit = 20 } = req.query;
-    
-    if (!q || q.trim().length === 0) {
-      return res.status(400).json({ message: 'Vui lòng nhập từ khóa tìm kiếm' });
-    }
-
-    const searchQuery = {
-      isPublic: true,
-      $or: [
-        { title: { $regex: q, $options: 'i' } },
-        { courseCode: { $regex: q, $options: 'i' } }
-      ]
-    };
-
-    // Nếu có filter theo courseCode
-    if (courseCode && courseCode.trim().length > 0) {
-      searchQuery.courseCode = { $regex: courseCode, $options: 'i' };
-    }
-
-    const quizzes = await Deck.find(searchQuery)
-      .populate('userId', 'email fullName')
-      .sort({ createdAt: -1 })
-      .limit(parseInt(limit));
-
-    res.json({
-      success: true,
-      count: quizzes.length,
-      data: quizzes
-    });
-
-  } catch (error) {
-    console.error('[Search Quizzes] Error:', error);
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
-  }
-});
-
-// Tìm kiếm Flashcard Sets công khai
-router.get('/search/flashcards', async (req, res) => {
-  try {
-    const { q, courseCode, limit = 20 } = req.query;
-    
-    if (!q || q.trim().length === 0) {
-      return res.status(400).json({ message: 'Vui lòng nhập từ khóa tìm kiếm' });
-    }
-
-    const searchQuery = {
-      isPublic: true,
-      $or: [
-        { title: { $regex: q, $options: 'i' } },
-        { courseCode: { $regex: q, $options: 'i' } }
-      ]
-    };
-
-    // Nếu có filter theo courseCode
-    if (courseCode && courseCode.trim().length > 0) {
-      searchQuery.courseCode = { $regex: courseCode, $options: 'i' };
-    }
-
-    const flashcardSets = await FlashcardSet.find(searchQuery)
-      .populate('userId', 'email fullName')
-      .sort({ createdAt: -1 })
-      .limit(parseInt(limit));
-
-    res.json({
-      success: true,
-      count: flashcardSets.length,
-      data: flashcardSets
-    });
-
-  } catch (error) {
-    console.error('[Search Flashcards] Error:', error);
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
-  }
-});
-
-// Tìm kiếm tất cả (Quiz + Flashcard)
-router.get('/search/all', async (req, res) => {
-  try {
-    const { q, courseCode, limit = 20 } = req.query;
-    
-    if (!q || q.trim().length === 0) {
-      return res.status(400).json({ message: 'Vui lòng nhập từ khóa tìm kiếm' });
-    }
-
-    const searchQuery = {
-      isPublic: true,
-      $or: [
-        { title: { $regex: q, $options: 'i' } },
-        { courseCode: { $regex: q, $options: 'i' } }
-      ]
-    };
-
-    if (courseCode && courseCode.trim().length > 0) {
-      searchQuery.courseCode = { $regex: courseCode, $options: 'i' };
-    }
-
-    const limitNum = parseInt(limit);
-    const halfLimit = Math.ceil(limitNum / 2);
-
-    // Tìm song song
-    const [quizzes, flashcardSets] = await Promise.all([
-      Deck.find(searchQuery)
-        .populate('userId', 'email fullName')
-        .sort({ createdAt: -1 })
-        .limit(halfLimit),
-      FlashcardSet.find(searchQuery)
-        .populate('userId', 'email fullName')
-        .sort({ createdAt: -1 })
-        .limit(halfLimit)
-    ]);
-
-    // Gắn type để frontend phân biệt
-    const quizzesWithType = quizzes.map(q => ({ ...q.toObject(), type: 'quiz' }));
-    const flashcardsWithType = flashcardSets.map(f => ({ ...f.toObject(), type: 'flashcard' }));
-
-    // Merge và sort theo thời gian
-    const allResults = [...quizzesWithType, ...flashcardsWithType]
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-
-    res.json({
-      success: true,
-      count: allResults.length,
-      quizCount: quizzes.length,
-      flashcardCount: flashcardSets.length,
-      data: allResults
-    });
-
-  } catch (error) {
-    console.error('[Search All] Error:', error);
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
-  }
-});
+router.get('/search/quizzes', publicSearch('quiz'));
+router.get('/search/flashcards', publicSearch('flashcard'));
+router.get('/search/all', publicSearch('all'));
 
 // User Dashboard Routes
 const userRoutes = require('./routes/userRoutes');

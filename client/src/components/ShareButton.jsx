@@ -1,23 +1,35 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "react-toastify";
 import { analytics } from "./Analytics";
 import { APP_CONFIG, APP_INFO } from "../config/constants";
 
-export default function ShareButton({ quiz, type = "quiz" }) {
+export default function ShareButton({ quiz, type = "quiz", isPublic = true }) {
   const [showMenu, setShowMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const [menuPosition, setMenuPosition] = useState({ top: 0, right: 0 });
   const buttonRef = useRef(null);
 
-  // Calculate menu position when opened
-  useEffect(() => {
-    if (showMenu && buttonRef.current) {
+  const menuRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!showMenu) return;
+    function place() {
       const rect = buttonRef.current.getBoundingClientRect();
+      const { width, height } = menuRef.current.getBoundingClientRect();
+      // The menu is fixed, so measure and constrain it in viewport coordinates.
+      const top = rect.bottom + 8 + height <= innerHeight - 8 ? rect.bottom + 8 : rect.top - height - 8;
       setMenuPosition({
-        top: rect.bottom + window.scrollY + 8,
-        right: window.innerWidth - rect.right + window.scrollX,
+        top: Math.max(8, Math.min(top, innerHeight - height - 8)),
+        right: Math.max(8, Math.min(innerWidth - rect.right, innerWidth - width - 8)),
       });
     }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place);
+    };
   }, [showMenu]);
 
   // Validate quiz ID
@@ -34,7 +46,7 @@ export default function ShareButton({ quiz, type = "quiz" }) {
     : `${baseUrl}/flashcard/${quizId}`;
 
   const shareTitle = quiz.title || `${APP_INFO.name} - ${APP_INFO.tagline}`;
-  const shareDescription = `Tham gia làm quiz "${quiz.title}" trên ${APP_INFO.name}! 🎓✨`;
+  const shareDescription = type === "flashcard" ? shareTitle : `Tham gia làm quiz "${quiz.title}" trên ${APP_INFO.name}! 🎓✨`;
 
   // Share handlers
   const shareToFacebook = () => {
@@ -119,6 +131,10 @@ export default function ShareButton({ quiz, type = "quiz" }) {
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          if (!isPublic) {
+            toast.info('Nội dung đang riêng tư. Hãy chuyển sang công khai trước khi chia sẻ.');
+            return;
+          }
           setShowMenu(!showMenu);
         }}
         onMouseDown={(e) => e.stopPropagation()}
@@ -156,7 +172,8 @@ export default function ShareButton({ quiz, type = "quiz" }) {
 
           {/* Menu */}
           <div 
-            className="fixed w-64 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 z-[9999] overflow-hidden max-h-[80vh] overflow-y-auto"
+            ref={menuRef}
+            className="fixed w-64 max-w-[calc(100vw-16px)] bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 z-[9999] overflow-hidden max-h-[80vh] overflow-y-auto"
             style={{
               top: `${menuPosition.top}px`,
               right: `${menuPosition.right}px`,

@@ -82,7 +82,12 @@ export default function QuizPlayer() {
           });
           
           // Nếu không tìm thấy (404), thử public
-          if (res.status === 404) {
+          if (res.status === 401 && getAuthToken() === token) {
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            window.dispatchEvent(new Event('userUpdate'));
+          }
+          if (res.status === 404 || res.status === 401) {
             console.log('[QuizPlayer] Not found in user quizzes, trying public...');
             fetchMethod = 'public';
             res = await fetch(API_ENDPOINTS.DECK_PUBLIC(quizId));

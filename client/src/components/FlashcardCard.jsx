@@ -61,7 +61,7 @@ export default function FlashcardCard({ flashcardSet, onDelete, onPublicToggle }
           <div className="ml-2">
             <ShareButton 
               quiz={{ _id: flashcardSet.id, title: flashcardSet.title }} 
-              type="flashcard" 
+              type="flashcard" isPublic={isPublic}
             />
           </div>
         </div>

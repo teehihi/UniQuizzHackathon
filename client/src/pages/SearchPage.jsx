@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMagnifyingGlass, faArrowRight, faBookOpen, faClipboardList, faLayerGroup, faUser, faCalendarDays, faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import "./SearchPage.css";
@@ -8,68 +8,58 @@ import Footer from "../components/Footer.jsx";
 import SEOHead from "../components/SEOHead";
 
 function SearchPage() {
+  const location = useLocation();
+  return <SearchView key={location.key} />;
+}
+
+function SearchView() {
   const [searchParams, setSearchParams] = useSearchParams();
-  
-  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
-  const [courseCodeFilter, setCourseCodeFilter] = useState(searchParams.get('courseCode') || '');
-  const [searchType, setSearchType] = useState(searchParams.get('type') || 'all');
+  const query = (searchParams.get('q') || '').trim();
+  const course = searchParams.get('courseCode') || '';
+  const type = ['quiz', 'flashcard'].includes(searchParams.get('type')) ? searchParams.get('type') : 'all';
+  const [searchQuery, setSearchQuery] = useState(query);
+  const [courseCodeFilter, setCourseCodeFilter] = useState(course);
+  const [searchType, setSearchType] = useState(type);
   const [results, setResults] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
+  const [isLoading, setIsLoading] = useState(!!query);
+  const hasSearched = Boolean(query);
   const [searchError, setSearchError] = useState(false);
 
   useEffect(() => {
-    const q = searchParams.get('q');
-    if (q) {
-      performSearch(q, searchParams.get('courseCode') || '', searchParams.get('type') || 'all');
-    }
-  }, []);
-
-  const performSearch = async (query, courseCode, type) => {
-    if (!query.trim()) return;
-
-    setIsLoading(true);
-    setHasSearched(true);
-    setSearchError(false);
-
-    try {
-      const params = new URLSearchParams({ q: query });
-      if (courseCode) params.append('courseCode', courseCode);
-
-      const endpoint = type === 'all' 
-        ? '/search/all' 
-        : type === 'quiz' 
-        ? '/search/quizzes' 
-        : '/search/flashcards';
-
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:5002'}/api${endpoint}?${params}`
-      );
-
-      if (!response.ok) throw new Error("Search request failed");
-      const data = await response.json();
-      
-      if (data.success) {
-        setResults(data.data || []);
-      } else {
-        setSearchError(true);
-        setResults([]);
-      }
-    } catch (error) {
-      console.error('Search error:', error);
-      setSearchError(true);
-      setResults([]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    if (!query) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let active = true;
+    const params = new URLSearchParams({ q: query });
+    if (course) params.set('courseCode', course);
+    const endpoint = { all: 'all', quiz: 'quizzes', flashcard: 'flashcards' }[type];
+    const base = import.meta.env.VITE_API_URL || 'http://localhost:5002';
+    fetch(base + '/api/search/' + endpoint + '?' + params, { signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('Search request failed');
+        return response.json();
+      })
+      .then(data => {
+        if (!data.success || !Array.isArray(data.data)) throw new Error('Invalid search results');
+        if (active) setResults(data.data);
+      })
+      .catch(() => { if (active) setSearchError(true); })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timeout);
+    };
+  }, [query, type, course]);
 
   const submitQuery = (query) => {
     if (!query.trim()) return;
     const params = new URLSearchParams({ q: query, type: searchType });
     if (courseCodeFilter) params.append('courseCode', courseCodeFilter);
     setSearchParams(params);
-    performSearch(query, courseCodeFilter, searchType);
   };
   const handleSearch = (e) => {
     e.preventDefault();
@@ -100,11 +90,11 @@ function SearchPage() {
            results.length>0 ? <>
             <div className="search-results-head"><div><div className="search-section-label">KẾT QUẢ TÌM KIẾM</div><h2>{searchParams.get('q') ? <>Kết quả cho “{searchParams.get('q')}”</> : "Nội dung phù hợp"}</h2></div><span className="search-result-count">{results.length} kết quả</span></div>
             <div className="search-grid">{results.map((item)=>{
-              const quiz=item.type==='quiz';
+              const quiz=(item.type || type)==='quiz';
               const date=item.createdAt && !Number.isNaN(new Date(item.createdAt).getTime()) ? new Date(item.createdAt).toLocaleDateString('vi-VN') : null;
               return <Link key={item._id} to={quiz ? `/quiz/${item._id}` : `/flashcard/${item._id}`} className="search-result-card" data-kind={quiz?"quiz":"flashcard"}>
                 <div className="search-card-top"><div className="search-card-kind"><FontAwesomeIcon icon={quiz?faClipboardList:faLayerGroup}/> {quiz?"Quiz":"Flashcard"}</div><img src={quiz?"/landing/quiz.svg":"/landing/flashcard.svg"} alt=""/>{item.courseCode && <span className="search-course-chip">{item.courseCode}</span>}</div>
-                <div className="search-card-body"><h3>{item.title}</h3><p className="search-author"><FontAwesomeIcon icon={faUser}/><span>{item.userId?.fullName || item.userId?.email || "Ẩn danh"}</span></p><div className="search-card-meta"><span><FontAwesomeIcon icon={faBookOpen}/> {quiz?`${item.questions?.length||0} câu hỏi`:`${item.flashcards?.length||0} thẻ`}</span>{date && <span><FontAwesomeIcon icon={faCalendarDays}/> {date}</span>}</div></div>
+                <div className="search-card-body"><h3>{item.title}</h3><p className="search-author"><FontAwesomeIcon icon={faUser}/><span>{item.userId?.fullName || "Ẩn danh"}</span></p><div className="search-card-meta"><span><FontAwesomeIcon icon={faBookOpen}/> {quiz?`${item.questionCount ?? item.questions?.length ?? 0} câu hỏi`:`${item.cardCount ?? item.flashcards?.length ?? 0} thẻ`}</span>{date && <span><FontAwesomeIcon icon={faCalendarDays}/> {date}</span>}</div></div>
                 <div className="search-card-link">Xem ngay <FontAwesomeIcon icon={faArrowRight}/></div>
               </Link>
             })}</div></> :
