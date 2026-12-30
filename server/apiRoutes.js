@@ -855,6 +855,21 @@ router.post('/mentor/tts/azure-synthesize', verifyToken, async (req, res) => {
   }
 });
 
+// Dedicated vocabulary pronunciation: fixed English neural voices; no
+// Vietnamese Mentor settings or implicit provider/device fallback.
+const vocabularyTTS = require('./services/vocabularyTTSService');
+router.post('/vocabulary/tts', verifyToken, async (req, res) => {
+  if (!azureTTSService.getConfig()) return res.status(503).json({ message: 'Giọng đọc chuẩn tạm thời chưa khả dụng.' });
+  try {
+    const audio = await vocabularyTTS.pronounce(req.userId, req.body);
+    res.set({ 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'private, no-store' });
+    res.send(audio);
+  } catch (error) {
+    if (error.status === 400 || error.status === 429) return res.status(error.status).json({ message: error.message });
+    return res.status(503).json({ message: 'Giọng đọc chuẩn tạm thời không khả dụng. Vui lòng thử lại.' });
+  }
+});
+
 // Optional Vietnamese-first TTS; the server chooses the voice and endpoint.
 const vieNeuTTSService = require('./services/vieneuTTSService');
 

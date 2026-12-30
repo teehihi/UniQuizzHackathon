@@ -2,6 +2,8 @@
 const MAX_TEXT_LENGTH = 5000;
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 const VOICE = 'vi-VN-HoaiMyNeural';
+const VOCABULARY_VOICES = Object.freeze({'en-US':'en-US-JennyNeural','en-GB':'en-GB-SoniaNeural'});
+const MAX_VOCABULARY_TEXT = 160;
 const VOICES = Object.freeze([
   { id: VOICE, label: 'Hoài My', multilingual: false },
   { id: 'en-US-AvaMultilingualNeural', label: 'Ava', multilingual: true },
@@ -20,17 +22,27 @@ function escapeXml(value) {
   return value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[ch]);
 }
 
-async function synthesizeSpeech(text, { env = process.env, fetchImpl = global.fetch, voiceId = VOICE } = {}) {
+async function synthesizeSpeech(text, { env = process.env, fetchImpl = global.fetch, voiceId = VOICE, vocabularyAccent, slow = false } = {}) {
   const config = getConfig(env);
   if (!config) throw new Error('Azure Speech not configured');
   if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT_LENGTH) throw new Error('Invalid text');
-  const voice = VOICES.find(item => item.id === voiceId);
-  if (!voice) throw new Error('Voice not allowed');
+  let voice, locale, content;
   const escaped = escapeXml(text.trim());
-  const content = voice.multilingual ? `<lang xml:lang="vi-VN">${escaped}</lang>` : escaped;
-  const locale = voice.multilingual ? 'en-US' : 'vi-VN';
+  if (vocabularyAccent !== undefined) {
+    if (!Object.hasOwn(VOCABULARY_VOICES, vocabularyAccent) || typeof slow !== 'boolean' || text.length > MAX_VOCABULARY_TEXT) {
+      throw new Error('Invalid vocabulary pronunciation settings');
+    }
+    voice = { id: VOCABULARY_VOICES[vocabularyAccent] };
+    locale = vocabularyAccent;
+    content = `<prosody rate="${slow ? '-25%' : '-8%'}">${escaped}</prosody>`;
+  } else {
+    voice = VOICES.find(item => item.id === voiceId);
+    if (!voice) throw new Error('Voice not allowed');
+    content = voice.multilingual ? `<lang xml:lang="vi-VN">${escaped}</lang>` : escaped;
+    locale = voice.multilingual ? 'en-US' : 'vi-VN';
+  }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), vocabularyAccent !== undefined ? 10000 : 30000);
   try {
     const response = await fetchImpl(config.endpoint, {
       method: 'POST',
@@ -74,4 +86,4 @@ async function synthesizeSpeech(text, { env = process.env, fetchImpl = global.fe
   }
 }
 
-module.exports = { getConfig, synthesizeSpeech, escapeXml, MAX_AUDIO_BYTES, MAX_TEXT_LENGTH, VOICES, VOICE, isVoiceAllowed };
+module.exports = { getConfig, synthesizeSpeech, escapeXml, MAX_AUDIO_BYTES, MAX_TEXT_LENGTH, VOICES, VOICE, isVoiceAllowed, VOCABULARY_VOICES, MAX_VOCABULARY_TEXT };

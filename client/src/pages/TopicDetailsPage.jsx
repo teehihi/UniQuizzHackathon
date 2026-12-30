@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faVolumeHigh, faStop } from "@fortawesome/free-solid-svg-icons";
-import { preferredEnglishVoice } from "../utils/vocabularySpeech.js";
+import { VOCABULARY_VOICE_LABELS } from "../utils/vocabularySpeech.js";
 import "./TopicSpeech.css";
 import { useParams, useNavigate } from "react-router-dom";
 import Header from "../components/Header.jsx";
@@ -85,38 +85,41 @@ const cleanMarkdown = (text) => {
   return text.replace(/\*\*/g, "").replace(/\*/g, "");
 };
 
-// Vocabulary speech uses the device's English voices; no server request or new paid service.
+// Use one fixed Azure voice for each accent across devices. Never silently
+// switch to Web Speech or a Vietnamese/robotic fallback when playback fails.
 function useVocabularySpeech(topicId) {
-  const supported = typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
-  const [voices, setVoices] = useState([]);
+  const supported = typeof Audio !== "undefined" && typeof URL.createObjectURL === "function";
   const [accent, setAccent] = useState("en-US");
   const [slow, setSlow] = useState(false);
   const [playing, setPlaying] = useState(null);
   const [error, setError] = useState("");
   const current = useRef(null);
-  const stop = () => {
-    if (current.current) {
-      current.current = null;
-      window.speechSynthesis.cancel();
+  const cache = useRef(new Map());
+  const release = (request) => {
+    if (!request) return;
+    request.controller.abort();
+    if (request.audio) {
+      request.audio.onended = null;
+      request.audio.onerror = null;
+      request.audio.pause();
+      request.audio.removeAttribute("src");
     }
+    if (request.url) URL.revokeObjectURL(request.url);
+  };
+  const stop = () => {
+    const previous = current.current;
+    current.current = null;
+    release(previous);
     setPlaying(null);
   };
-  useEffect(() => {
-    if (!supported) return;
-    const synth = window.speechSynthesis;
-    const refresh = () => setVoices(synth.getVoices());
-    refresh();
-    synth.addEventListener("voiceschanged", refresh);
-    return () => synth.removeEventListener("voiceschanged", refresh);
-  }, [supported]);
   useEffect(() => () => {
-    if (current.current) {
-      current.current = null;
-      window.speechSynthesis.cancel();
-    }
+    const previous = current.current;
+    current.current = null;
+    release(previous);
+    cache.current.clear();
   }, [topicId]);
-  const voice = preferredEnglishVoice(voices, accent);
-  const speak = (raw, key) => {
+
+  const speak = async (raw, key) => {
     const text = typeof raw === "string" ? cleanMarkdown(raw).trim() : "";
     if (!text) return;
     if (!supported) {
@@ -126,33 +129,54 @@ function useVocabularySpeech(topicId) {
     if (current.current && playing === key) { stop(); return; }
     stop();
     setError("");
-    // Some browsers populate the voices list only after the first interaction.
-    const available = window.speechSynthesis.getVoices();
-    const selected = preferredEnglishVoice(available, accent);
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = selected?.lang || accent;
-    if (selected) utterance.voice = selected;
-    utterance.rate = slow ? 0.72 : 0.92;
-    utterance.pitch = 1;
-    current.current = utterance;
+    if (text.length > 160) {
+      setError("Nội dung phát âm chỉ hỗ trợ từ hoặc cụm từ tối đa 160 ký tự.");
+      return;
+    }
+    const request = { controller: new AbortController(), audio: null, url: null };
+    const cacheKey = JSON.stringify([accent, slow, text]);
+    current.current = request;
     setPlaying(key);
-    utterance.onend = () => {
-      if (current.current !== utterance) return;
+    const finish = (message = "") => {
+      if (current.current !== request) return;
       current.current = null;
+      release(request);
       setPlaying(null);
+      if (message) setError(message);
     };
-    utterance.onerror = event => {
-      if (current.current !== utterance) return;
-      current.current = null;
-      setPlaying(null);
-      if (!["canceled", "interrupted"].includes(event.error))
-        setError("Không phát được giọng tiếng Anh. Hãy kiểm tra hoặc tải giọng đọc tiếng Anh trong cài đặt thiết bị.");
-    };
-    try { window.speechSynthesis.speak(utterance); }
-    catch { current.current = null; setPlaying(null); setError("Không phát được giọng đọc trên thiết bị này."); }
+    try {
+      let blob = cache.current.get(cacheKey);
+      if (!blob) {
+        const response = await api.post("/vocabulary/tts", {text, accent, slow}, {
+          responseType: "blob", signal: request.controller.signal, timeout: 15000
+        });
+        if (current.current !== request) return;
+        blob = response.data;
+        if (!(blob instanceof Blob) || !/^audio\/mpeg(?:;|$)/i.test(blob.type) || !blob.size || blob.size > 4*1024*1024) {
+          throw new Error("Invalid audio");
+        }
+        if (blob.size <= 128*1024) {
+          if (cache.current.size >= 40) cache.current.delete(cache.current.keys().next().value);
+          cache.current.set(cacheKey, blob);
+        }
+      }
+      if (current.current !== request) return;
+      request.url = URL.createObjectURL(blob);
+      const audio = new Audio(request.url);
+      request.audio = audio;
+      audio.onended = () => finish();
+      audio.onerror = () => finish("Không phát được tệp âm thanh. Hãy thử lại.");
+      await audio.play();
+    } catch (err) {
+      if (current.current !== request) return;
+      if (err.name === "NotAllowedError") finish("Giọng đọc đã tải. Chạm nút loa lần nữa để phát.");
+      else if (err.response?.status === 429) finish("Giọng đọc đang bận. Hãy đợi một chút rồi thử lại.");
+      else finish("Giọng đọc chuẩn tạm thời chưa khả dụng. Hãy thử lại; không tự chuyển sang giọng khác.");
+    }
   };
-  return {supported, accent, setAccent: value => { stop(); setError(""); setAccent(value); },
-    slow, setSlow: value => { stop(); setError(""); setSlow(value); }, voice, playing, error, speak};
+  return {supported, accent, setAccent: value => {stop(); setError(""); setAccent(value);},
+    slow, setSlow: value => {stop(); setError(""); setSlow(value);},
+    voiceLabel: VOCABULARY_VOICE_LABELS[accent], playing, error, speak};
 }
 
 // ======================================================
@@ -536,7 +560,7 @@ function TopicDetailsPage() {
             <div className="vocab-pronunciation-label">
               <span className="vocab-pronunciation-icon"><FontAwesomeIcon icon={faVolumeHigh} /></span>
               <div><strong>Phát âm tiếng Anh</strong><small>{pronunciation.supported
-                ? pronunciation.voice ? (pronunciation.voice.lang.replace("_", "-").toLowerCase() === pronunciation.accent.toLowerCase() ? pronunciation.voice.name : `Dùng giọng thay thế: ${pronunciation.voice.name}`) : "Giọng đọc của thiết bị"
+                ? pronunciation.voiceLabel
                 : "Trình duyệt không hỗ trợ phát âm"}</small></div>
             </div>
             {pronunciation.supported && <div className="vocab-pronunciation-controls">
