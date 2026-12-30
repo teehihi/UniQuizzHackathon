@@ -79,15 +79,16 @@ async function requestMeta({ key, model, task, input, timeout, fetchImpl, lectur
         };
     }
     let response;
+    const signal = AbortSignal.timeout(timeout);
     try {
         response = await fetchImpl(META_ENDPOINT, {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(timeout)
+            signal
         });
     } catch {
-        throw new ProviderError('meta', 0, 'Không kết nối được hoặc hết thời gian chờ');
+        throw new ProviderError('meta', signal.aborted ? 504 : 0, 'Không kết nối được hoặc hết thời gian chờ');
     }
     if (!response.ok) {
         // Do not disclose upstream bodies, credentials, prompts or learner documents.
@@ -95,7 +96,7 @@ async function requestMeta({ key, model, task, input, timeout, fetchImpl, lectur
     }
     let data;
     try { data = await response.json(); } catch {
-        throw new ProviderError('meta', 502, 'Phản hồi không hợp lệ');
+        throw new ProviderError('meta', signal.aborted ? 504 : 502, 'Phản hồi không hợp lệ');
     }
     const choice = data.choices?.[0];
     const content = choice?.message?.content;
@@ -122,7 +123,7 @@ function createAIProvider({ env = process.env, fetchImpl = global.fetch, geminiF
     }
     const canRetry = status => status === 429 || status === 408 || status >= 500 || status === 0;
     const canFallback = status => canRetry(status) || [401, 403, 404].includes(status);
-    async function generate(task, input) {
+    async function generate(task, input, { deadline = Date.now() + 100000 } = {}) {
         if (!tasks[task]) throw new Error('AI task không hợp lệ.');
         const providers = [cfg.provider, cfg.fallback].filter(Boolean);
         let previous;
@@ -133,23 +134,26 @@ function createAIProvider({ env = process.env, fetchImpl = global.fetch, geminiF
             }
             const model = modelFor(provider, task);
             for (let attempt = 0; attempt < 2; attempt++) {
+                const remaining = deadline - Date.now();
+                if (remaining <= 0) throw new ProviderError(provider, 504, 'Hết thời gian chờ');
+                const timeout = Math.min(cfg.timeout, remaining);
                 try {
-                    if (provider === 'meta') return await requestMeta({ key: cfg.keys.meta, model, task, input, timeout: cfg.timeout, fetchImpl, lectureReasoning: cfg.lectureReasoning });
+                    if (provider === 'meta') return await requestMeta({ key: cfg.keys.meta, model, task, input, timeout, fetchImpl, lectureReasoning: cfg.lectureReasoning });
                     const client = geminiFactory(cfg.keys.gemini).getGenerativeModel({ model });
                     const request = schemas[task] && typeof input === 'string' ? {
                         contents: [{ role: 'user', parts: [{ text: input }] }],
                         generationConfig: { responseMimeType: 'application/json' }
                     } : input;
-                    const result = await client.generateContent(request, { timeout: cfg.timeout });
+                    const result = await client.generateContent(request, { timeout });
                     const response = await result.response;
                     const content = await response.text();
                     if (!content?.trim()) throw new ProviderError('gemini', 502, 'Phản hồi trống');
                     return { response: { text: () => content }, model, provider };
                 } catch (error) {
-                    const status = statusOf(error);
+                    const status = ['AbortError', 'TimeoutError'].includes(error.name) ? 504 : statusOf(error);
                     previous = error instanceof ProviderError ? error : new ProviderError(provider, status, 'Yêu cầu thất bại');
                     // Avoid retry storms: a quota failure immediately uses the explicitly configured fallback.
-                    if (attempt === 0 && canRetry(status) && !(status === 429 && cfg.fallback && cfg.keys[cfg.fallback])) {
+                    if (attempt === 0 && status !== 504 && Date.now() + 1000 < deadline && canRetry(status) && !(status === 429 && cfg.fallback && cfg.keys[cfg.fallback])) {
                         await sleep(1000);
                         continue;
                     }

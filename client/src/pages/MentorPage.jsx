@@ -303,6 +303,7 @@ export default function MentorPage() {
   const [loadingLabel, setLoadingLabel] = useState("");
   const loadingDialogRef = useRef(null);
   const loadingRequestRef = useRef(null);
+  const chatRequestRef = useRef(null);
   const processingRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -319,7 +320,10 @@ export default function MentorPage() {
     if (isLoading && !dialog.open) dialog.showModal();
     if (!isLoading && dialog.open) dialog.close();
   }, [isLoading]);
-  useEffect(() => () => loadingRequestRef.current?.abort(), []);
+  useEffect(() => () => {
+    loadingRequestRef.current?.abort();
+    chatRequestRef.current?.abort();
+  }, []);
 
   // TTS states - Web Speech API
   const [ttsConfig, setTtsConfig] = useState({
@@ -645,6 +649,7 @@ export default function MentorPage() {
       if (controller.signal.aborted) return;
 
       cancelSpeech(); setIsPlaying(false); setIsPaused(false);
+      chatRequestRef.current?.abort();
       setLecture(response.data);
       lectureContextRef.current = JSON.stringify(response.data);
       setCurrentSectionIndex(0);
@@ -675,6 +680,7 @@ export default function MentorPage() {
       if (controller.signal.aborted) return;
       const lectureData = response.data;
       
+      chatRequestRef.current?.abort();
       setLecture(lectureData);
       lectureContextRef.current = JSON.stringify(lectureData);
       setCurrentSectionIndex(0);
@@ -726,7 +732,9 @@ export default function MentorPage() {
 
   // Hàm gửi câu hỏi
   const handleSendMessage = async () => {
-    if (!chatInput.trim() || isProcessingChat) return;
+    if (!chatInput.trim() || isProcessingChat || chatRequestRef.current || loadingRequestRef.current) return;
+    const controller = new AbortController();
+    chatRequestRef.current = controller;
 
     const question = chatInput.trim();
     setChatInput("");
@@ -737,9 +745,12 @@ export default function MentorPage() {
       const response = await api.post("/mentor/chat", {
         question,
         lectureContext: lectureContextRef.current,
-      });
+      }, { signal: controller.signal, timeout: 115000 });
+      if (controller.signal.aborted) return;
 
-      const mentorResponse = response.data.response;
+      const payload = response.data.response;
+      const mentorResponse = typeof payload === 'string' ? payload : payload?.answer;
+      if (!mentorResponse?.trim()) throw new Error('Không có nội dung trả lời.');
 
       // Thêm câu trả lời vào messages
       setMessages((prev) => [
@@ -752,7 +763,8 @@ export default function MentorPage() {
       // Đọc câu trả lời của mentor
       speakText(mentorResponse);
     } catch (error) {
-      console.error("Lỗi chat:", error);
+      if (controller.signal.aborted) return;
+      setChatInput(prev => prev || question);
       const errorMessage = error.response?.data?.message 
         ? `Xin lỗi, ${error.response.data.message}` 
         : "Xin lỗi, tôi gặp lỗi khi trả lời. Vui lòng thử lại sau.";
@@ -765,7 +777,10 @@ export default function MentorPage() {
         },
       ]);
     } finally {
-      setIsProcessingChat(false);
+      if (chatRequestRef.current === controller) {
+        chatRequestRef.current = null;
+        setIsProcessingChat(false);
+      }
     }
   };
 

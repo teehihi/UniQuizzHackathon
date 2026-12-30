@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import Header from "../components/Header.jsx";
@@ -34,12 +34,22 @@ export default function CreateQuiz() {
   const [questionCount, setQuestionCount] = useState(10);
   const [inputValue, setInputValue] = useState("10");
   
-  // RAG options - Mặc định tắt để tạo câu hỏi siêu tốc (2s) và không nghẽn CPU
-  const [useRAG, setUseRAG] = useState(false);
-  const [storeDocument, setStoreDocument] = useState(true);
-  
-  // Multi-format support
-  const [activeTab, setActiveTab] = useState('file'); // 'file', 'url', 'youtube', 'text'
+  const [storeDocument, setStoreDocument] = useState(false);
+  const [activeTab, setActiveTab] = useState('file');
+  const maxCount = activeTab === 'manual' ? 50 : 20;
+  const generation = useRef(null);
+  useEffect(() => () => generation.current?.abort(), []);
+  const setCount = (value, limit = maxCount) => {
+    const count = Math.min(limit, Math.max(1, Number(value) || 1));
+    setQuestionCount(count);
+    setInputValue(String(count));
+  };
+  const selectSource = key => {
+    setActiveTab(key);
+    setError('');
+    setCount(questionCount, key === 'manual' ? 50 : 20);
+  };
+
   const [file, setFile] = useState(null);
   const [url, setUrl] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
@@ -58,7 +68,7 @@ export default function CreateQuiz() {
   // --- Review / Verify Studio States (Step 3) ---
   const [questions, setQuestions] = useState([]);
   const [summary, setSummary] = useState([]);
-  const [ragMetadata, setRagMetadata] = useState(null);
+  const [generationNote, setGenerationNote] = useState('');
   const [isSummaryOpen, setIsSummaryOpen] = useState(true);
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
@@ -149,15 +159,16 @@ export default function CreateQuiz() {
     const initialQuestions = Array.from({ length: count }, (_, i) => ({
       question: `Câu hỏi ${i + 1}: `,
       options: ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
-      correctAnswer: "Phương án A",
+      answer: "",
       explanation: "",
       bloomLevel: "Hiểu",
       tags: []
     }));
+    setGenerationNote("");
     setQuestions(initialQuestions);
     setSummary([
       "Quiz được tạo ở chế độ tự soạn thủ công.",
-      "Bạn có thể chỉnh sửa nội dung câu hỏi, bổ sung các phương án và click để chọn đáp án đúng trước khi Lưu & Xuất bản."
+      "Bạn có thể chỉnh sửa nội dung câu hỏi, bổ sung các phương án và click để chọn đáp án đúng trước khi lưu quiz."
     ]);
     setActiveQuestionIndex(0);
     setStep(3);
@@ -187,11 +198,20 @@ export default function CreateQuiz() {
       return;
     }
     
-    if (activeTab === 'text' && text.length < 50) {
+    if (activeTab === 'text' && text.trim().length < 50) {
       setError("Nội dung quá ngắn. Tối thiểu 50 ký tự");
       return;
     }
 
+    if (generation.current) return;
+    const controller = new AbortController();
+    generation.current = controller;
+    let progressInterval;
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 120000);
     setIsLoading(true);
     setStep(2);
     setError("");
@@ -207,16 +227,7 @@ export default function CreateQuiz() {
         return;
       }
 
-      // Simulate progress
-      const progressInterval = setInterval(() => {
-        setUploadProgress((prev) => {
-          if (prev >= 88) {
-            clearInterval(progressInterval);
-            return 88;
-          }
-          return prev + 8;
-        });
-      }, 600);
+      progressInterval = setInterval(() => setUploadProgress(prev => Math.min(88, prev + 8)), 600);
 
       let res;
 
@@ -225,13 +236,13 @@ export default function CreateQuiz() {
         formData.append("title", title);
         formData.append("courseCode", courseCode || "");
         formData.append("questionCount", questionCount.toString());
-        formData.append("useRAG", useRAG.toString());
         formData.append("storeDocument", storeDocument.toString());
         formData.append("preview", "true");
         formData.append("file", file);
 
         res = await fetch(`${API_ENDPOINTS.UPLOAD}?preview=true`, {
           method: "POST",
+          signal: controller.signal,
           headers: {
             Authorization: `Bearer ${token}`,
           },
@@ -240,6 +251,7 @@ export default function CreateQuiz() {
       } else {
         res = await fetch(`${API_ENDPOINTS.UPLOAD}?preview=true`, {
           method: "POST",
+          signal: controller.signal,
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json'
@@ -248,7 +260,6 @@ export default function CreateQuiz() {
             title,
             courseCode: courseCode || "",
             questionCount,
-            useRAG,
             storeDocument,
             preview: true,
             url: activeTab === 'url' ? url : activeTab === 'youtube' ? youtubeUrl : undefined,
@@ -276,25 +287,35 @@ export default function CreateQuiz() {
         id: `q_${Date.now()}_${idx}`,
         question: q.question || `Câu hỏi ${idx + 1}`,
         options: Array.isArray(q.options) && q.options.length > 0 ? q.options : ["Lựa chọn A", "Lựa chọn B", "Lựa chọn C", "Lựa chọn D"],
-        answer: q.answer || (q.options && q.options[0]) || "",
+        answer: q.answer || "",
       }));
 
       setQuestions(parsedQuestions);
       setSummary(data.summary || []);
-      setRagMetadata(data.ragMetadata || null);
+      const notes = [data.sourceNote, data.storageWarning];
+      if (data.questions.length !== questionCount) notes.push('AI tạo được ' + data.questions.length + ' trên ' + questionCount + ' câu yêu cầu.');
+      if (data.storedDocument) notes.push('Đã lưu tài liệu nguồn vào thư viện cá nhân.');
+      setGenerationNote(notes.filter(Boolean).join(' '));
       
       // Chuyển sang Step 3: Kiểm duyệt & Chốt đáp án
       setStep(3);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
-      console.error("Lỗi khi tạo quiz:", err);
+      if (controller.signal.aborted && !timedOut) return;
       setStep(1);
+      if (timedOut) {
+        setError('Đã hết thời gian chờ. Hãy thử lại với nội dung ngắn hơn.');
+        return;
+      }
       if (err.message === "Failed to fetch" || err.name === "TypeError") {
         setError("Không thể kết nối đến server. Vui lòng kiểm tra xem server đã chạy chưa");
       } else {
         setError(err.message || "Có lỗi xảy ra khi tạo quiz");
       }
     } finally {
+      clearTimeout(deadline);
+      clearInterval(progressInterval);
+      generation.current = null;
       setIsLoading(false);
     }
   };
@@ -361,7 +382,7 @@ export default function CreateQuiz() {
       targetQ.options = newOptions;
 
       if (targetQ.answer === removedText) {
-        targetQ.answer = newOptions[0] || "";
+        targetQ.answer = "";
       }
 
       next[qIndex] = targetQ;
@@ -399,7 +420,7 @@ export default function CreateQuiz() {
       id: `q_manual_${Date.now()}`,
       question: "",
       options: ["Lựa chọn A", "Lựa chọn B", "Lựa chọn C", "Lựa chọn D"],
-      answer: "Lựa chọn A",
+      answer: "",
     };
     setQuestions((prev) => [...prev, newQ]);
     setTimeout(() => {
@@ -481,6 +502,7 @@ export default function CreateQuiz() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(30000),
       });
 
       if (!res.ok) {
@@ -515,7 +537,7 @@ export default function CreateQuiz() {
   const sources = [
     { key: "file", label: "Tải file", detail: "PDF · DOCX · PPTX", icon: faFile, tone: "violet" },
     { key: "url", label: "Web URL", detail: "Bài viết, liên kết", icon: faLink, tone: "mint" },
-    { key: "youtube", label: "YouTube", detail: "Video bài giảng", icon: faVideo, tone: "pink" },
+    { key: "youtube", label: "YouTube", detail: "Tiêu đề, mô tả", icon: faVideo, tone: "pink" },
     { key: "text", label: "Văn bản", detail: "Dán nội dung", icon: null, tone: "yellow" },
     { key: "manual", label: "Tự soạn", detail: "Không dùng AI", icon: faPenToSquare, tone: "sky" }
   ];
@@ -547,7 +569,7 @@ export default function CreateQuiz() {
                 <div className="create-source-panel create-panel">
                   <div className="create-panel-heading"><span className="create-section-label">01 · NGUỒN NỘI DUNG</span><h2>Bạn muốn tạo quiz từ đâu?</h2><p>Chọn một nguồn để AI chuẩn bị câu hỏi, hoặc tự soạn.</p></div>
                   <div className="create-source-tabs" aria-label="Nguồn nội dung">
-                    {sources.map(source=><button key={source.key} type="button" onClick={()=>setActiveTab(source.key)} aria-pressed={activeTab===source.key} data-tone={source.tone} className="create-source-tab"><span className="create-source-icon">{source.icon?<FontAwesomeIcon icon={source.icon}/>:"Aa"}</span><strong>{source.label}</strong><small>{source.detail}</small></button>)}
+                    {sources.map(source=><button key={source.key} type="button" onClick={()=>selectSource(source.key)} aria-pressed={activeTab===source.key} data-tone={source.tone} className="create-source-tab"><span className="create-source-icon">{source.icon?<FontAwesomeIcon icon={source.icon}/>:"Aa"}</span><strong>{source.label}</strong><small>{source.detail}</small></button>)}
                   </div>
                   <div className="create-source-content">
                     {activeTab === "file" && (
@@ -558,7 +580,7 @@ export default function CreateQuiz() {
                       </div>
                     )}
                     {activeTab === "url" && <div className="create-input-source"><label htmlFor="create-url">Liên kết bài viết</label><input id="create-url" type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://example.com/bai-viet"/><p>Dán đường dẫn của bài viết công khai mà bạn muốn tạo câu hỏi.</p></div>}
-                    {activeTab === "youtube" && <div className="create-input-source"><label htmlFor="create-youtube">Liên kết video YouTube</label><input id="create-youtube" type="url" value={youtubeUrl} onChange={e=>setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=..."/><p>Dán URL video bài giảng bạn muốn học.</p></div>}
+                    {activeTab === "youtube" && <div className="create-input-source"><label htmlFor="create-youtube">Liên kết video YouTube</label><input id="create-youtube" type="url" value={youtubeUrl} onChange={e=>setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=..."/><p>Chỉ dùng tiêu đề và mô tả video. Để tạo câu hỏi từ lời giảng, hãy dán bản chép lời vào mục Văn bản.</p></div>}
                     {activeTab === "text" && <div className="create-input-source"><label htmlFor="create-text">Nội dung văn bản</label><textarea id="create-text" value={text} onChange={e=>setText(e.target.value)} rows={7} placeholder="Dán nội dung văn bản ở đây (tối thiểu 50 ký tự)..."/><div className="create-text-meta"><p>Tối thiểu 50 ký tự</p><span data-ready={text.length>=50}>{text.length} ký tự</span></div></div>}
                     {activeTab === "manual" && <div className="create-manual"><span className="create-drop-icon"><FontAwesomeIcon icon={faPenToSquare}/></span><h3>Tự soạn câu hỏi</h3><p>Nhập câu hỏi, thêm phương án và chọn đáp án đúng trong trình soạn thảo.</p><span className="create-manual-count">{questionCount} câu hỏi khởi tạo · có thể thêm hoặc bớt</span></div>}
                     <input ref={fileInputRef} type="file" className="sr-only" onChange={handleFileChange} accept=".pdf,.docx,.pptx" aria-label="Chọn tài liệu PDF DOCX hoặc PPTX"/>
@@ -572,12 +594,29 @@ export default function CreateQuiz() {
                   <div className="create-field"><label htmlFor="courseCode">Mã học phần <small>(tùy chọn)</small></label><input type="text" id="courseCode" value={courseCode} onChange={e=>setCourseCode(e.target.value)} placeholder="VD: PHIL101" /></div>
                   <div className="create-field create-count-field">
                     <label htmlFor="questionCount">Số lượng câu hỏi</label>
-                    <div className="create-count-control"><input type="range" id="questionCount" min="1" max="50" value={questionCount} onChange={(e)=>{const val=parseInt(e.target.value);setQuestionCount(val);setInputValue(val.toString());}}/><input type="text" aria-label="Nhập số lượng câu hỏi" inputMode="numeric" value={inputValue} onChange={(e)=>{const val=e.target.value;if(val===""||/^\d+$/.test(val)){setInputValue(val);if(val!==""){const num=parseInt(val);if(num>=1&&num<=50)setQuestionCount(num);}}}} onBlur={()=>{if(inputValue===""||parseInt(inputValue)<1){setQuestionCount(1);setInputValue("1");}else if(parseInt(inputValue)>50){setQuestionCount(50);setInputValue("50");}else setInputValue(questionCount.toString());}}/></div>
-                    <div className="create-count-caption"><span>1 câu</span><span>50 câu</span></div>
+                    <div className="create-count-control">
+                      <input type="range" id="questionCount" min="1" max={maxCount} value={questionCount}
+                        onChange={e => setCount(e.target.value)} />
+                      <input type="text" aria-label="Nhập số lượng câu hỏi" inputMode="numeric" value={inputValue}
+                        onChange={e => {
+                          const value = e.target.value;
+                          if (/^\d*$/.test(value)) {
+                            setInputValue(value);
+                            setQuestionCount(Math.max(1, Math.min(maxCount, Number(value))));
+                          }
+                        }} onBlur={() => setCount(inputValue)} />
+                    </div>
+                    <div className="create-count-caption"><span>1 câu</span><span>{maxCount} câu</span></div>
                   </div>
+                  {activeTab !== 'manual' && (
+                    <label className="flex gap-2 items-start text-sm">
+                      <input type="checkbox" checked={storeDocument} onChange={e => setStoreDocument(e.target.checked)} />
+                      Lưu tài liệu nguồn vào thư viện cá nhân khi tạo câu hỏi thành công
+                    </label>
+                  )}
                   <div className="create-settings-bottom">
                     <div className="create-next-info"><span className="create-next-icon"><FontAwesomeIcon icon={activeTab==="manual"?faPenToSquare:faWandMagicSparkles}/></span><div><strong>{activeTab==="manual"?"Tự soạn thủ công":"Tạo với AI"}</strong><p>{questionCount} câu hỏi · Kiểm duyệt trước khi lưu</p></div></div>
-                    {activeTab === "manual" ? <button type="button" onClick={handleStartManual} disabled={!title.trim()} className="create-primary"><FontAwesomeIcon icon={faPenToSquare}/> Vào trình soạn thảo <FontAwesomeIcon icon={faArrowRight}/></button> : <button type="submit" disabled={isLoading||!title||(activeTab==="file"&&!file)||(activeTab==="url"&&!url)||(activeTab==="youtube"&&!youtubeUrl)||(activeTab==="text"&&text.length<50)} className="create-primary"><FontAwesomeIcon icon={faRocket}/> Tạo câu hỏi & kiểm duyệt <FontAwesomeIcon icon={faArrowRight}/></button>}
+                    {activeTab === "manual" ? <button type="button" onClick={handleStartManual} disabled={!title.trim()} className="create-primary"><FontAwesomeIcon icon={faPenToSquare}/> Vào trình soạn thảo <FontAwesomeIcon icon={faArrowRight}/></button> : <button type="submit" disabled={isLoading||!title||(activeTab==="file"&&!file)||(activeTab==="url"&&!url)||(activeTab==="youtube"&&!youtubeUrl)||(activeTab==="text"&&text.trim().length<50)} className="create-primary"><FontAwesomeIcon icon={faRocket}/> Tạo câu hỏi & kiểm duyệt <FontAwesomeIcon icon={faArrowRight}/></button>}
                   </div>
                   {error && <div className="create-error" role="alert"><FontAwesomeIcon icon={faExclamationTriangle}/><span>{error}</span></div>}
                 </div>
@@ -625,6 +664,7 @@ export default function CreateQuiz() {
                 exit={{ opacity: 0, y: -20 }}
                 className="space-y-6 create-review"
               >
+                {generationNote && <p className="create-panel p-4 text-sm" role="status">{generationNote}</p>}
                 {/* Header Info Banner */}
                 <div className="create-panel create-review-head p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
                   <div className="space-y-2">
@@ -992,7 +1032,7 @@ export default function CreateQuiz() {
                       ) : (
                         <>
                           <FontAwesomeIcon icon={faSave} />
-                          <span>Lưu & Xuất bản Quiz</span>
+                          <span>Lưu Quiz riêng tư</span>
                         </>
                       )}
                     </button>

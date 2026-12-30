@@ -17,6 +17,7 @@ const generateFlashcardsFromFile = async (formData) => {
     if (!token) throw new Error("Unauthorized: Missing token.");
 
     const response = await api.post('/flashcards/generate', formData, {
+        timeout: 120000,
         headers: {
             'Authorization': `Bearer ${token}`,
             // Axios tự động đặt Content-Type cho FormData

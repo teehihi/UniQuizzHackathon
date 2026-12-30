@@ -4,7 +4,7 @@
  */
 
 const { PDFParse } = require('pdf-parse');
-const axios = require('axios');
+const { readPage, youtubeHost } = require('./publicWeb');
 const cheerio = require('cheerio');
 const mammoth = require('mammoth');
 
@@ -41,7 +41,7 @@ class ContentExtractor {
         text: result.text,
         metadata: {
           format: 'pdf',
-          pages: result.numpages || result.numPages || 0,
+          pages: result.total || result.numpages || result.numPages || 0,
           length: result.text.length,
           info: result.info || {}
         }
@@ -58,19 +58,7 @@ class ContentExtractor {
    */
   static async extractFromUrl(url) {
     try {
-      // Validate URL
-      const urlObj = new URL(url);
-      
-      // Fetch page
-      const response = await axios.get(url, {
-        timeout: 10000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        }
-      });
-
-      // Parse HTML
-      const $ = cheerio.load(response.data);
+      const $ = cheerio.load(await readPage(url));
 
       // Remove script, style, nav, footer
       $('script, style, nav, footer, header, .ad, .advertisement').remove();
@@ -129,7 +117,7 @@ class ContentExtractor {
   }
 
   /**
-   * Extract từ YouTube video (transcript)
+   * Chỉ dùng tiêu đề và mô tả công khai của video.
    */
   static async extractFromYouTube(url) {
     try {
@@ -139,17 +127,7 @@ class ContentExtractor {
         throw new Error('URL YouTube không hợp lệ');
       }
 
-      // Get transcript using YouTube API or scraping
-      // Note: Cần YouTube Data API key hoặc dùng thư viện youtube-transcript
-      
-      // Fallback: Scrape video description and title
-      const response = await axios.get(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        }
-      });
-
-      const $ = cheerio.load(response.data);
+      const $ = cheerio.load(await readPage(url));
       
       // Extract title
       const title = $('meta[property="og:title"]').attr('content') || 
@@ -162,7 +140,7 @@ class ContentExtractor {
       const text = `${title}\n\n${description}`;
 
       if (text.length < 50) {
-        throw new Error('Không thể trích xuất transcript. Vui lòng thử URL khác hoặc paste nội dung trực tiếp.');
+        throw new Error('Tiêu đề và mô tả quá ngắn. Hãy dán nội dung trực tiếp.');
       }
 
       return {
@@ -173,7 +151,8 @@ class ContentExtractor {
           url,
           title,
           length: text.length,
-          note: 'Transcript tự động có thể không đầy đủ. Khuyến nghị paste nội dung trực tiếp.'
+          source: 'title-description',
+          note: 'Chỉ dùng tiêu đề và mô tả, không có phụ đề hay lời thoại.'
         }
       };
     } catch (error) {
@@ -185,20 +164,16 @@ class ContentExtractor {
    * Extract YouTube video ID từ URL
    */
   static extractYouTubeId(url) {
-    const patterns = [
-      /(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/,
-      /youtube\.com\/embed\/([^&\n?#]+)/,
-      /youtube\.com\/v\/([^&\n?#]+)/
-    ];
-
-    for (const pattern of patterns) {
-      const match = url.match(pattern);
-      if (match && match[1]) {
-        return match[1];
-      }
+    try {
+      const { hostname, pathname, searchParams } = new URL(url);
+      if (!youtubeHost(hostname)) return null;
+      const [, kind, value] = pathname.split('/');
+      const id = hostname.endsWith('youtu.be') ? kind :
+        kind === 'watch' ? searchParams.get('v') : ['v', 'embed', 'shorts', 'live'].includes(kind) ? value : null;
+      return typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    } catch {
+      return null;
     }
-
-    return null;
   }
 
   /**
@@ -354,7 +329,7 @@ class ContentExtractor {
       
       return result;
     } catch (error) {
-      console.error(`[Content Extractor] ❌ Error:`, error.message);
+      console.error('[Content Extractor] Extraction failed', { type });
       throw error;
     }
   }
@@ -366,9 +341,7 @@ class ContentExtractor {
     // If string, check if URL
     if (typeof input === 'string') {
       if (input.startsWith('http://') || input.startsWith('https://')) {
-        if (input.includes('youtube.com') || input.includes('youtu.be')) {
-          return 'youtube';
-        }
+        if (URL.canParse(input) && youtubeHost(new URL(input).hostname)) return 'youtube';
         return 'url';
       }
       return 'text';
@@ -383,9 +356,8 @@ class ContentExtractor {
 
       // DOCX/PPTX signature: PK (ZIP) - need to check content
       if (input[0] === 0x50 && input[1] === 0x4B) {
-        // Check for PPTX vs DOCX by looking at file structure
-        const str = input.toString('utf8', 0, 100);
-        if (str.includes('ppt/')) {
+        // ZIP directory entries can be after [Content_Types].xml and the relationships.
+        if (input.includes('ppt/presentation.xml') || input.includes('ppt/slides/')) {
           return 'pptx';
         }
         return 'docx';

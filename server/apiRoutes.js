@@ -1,11 +1,11 @@
 const express = require('express');
 const verifyToken = require('./middleware/auth');
-const multer = require('multer');
-const mammoth = require('mammoth');
+const { acceptSource, extract, SourceError } = require('./services/lessonSource');
 const mongoose = require('mongoose');
 
 // Import services
 const { 
+  GenerationError,
   generateQuizFromText, 
   generateWordsFromTopic,
   generateSingleWordFromTopic,
@@ -16,7 +16,6 @@ const {
 } = require('./geminiService');
 
 const { synthesizeWithGoogleTranslate } = require('./services/ttsService');
-const ContentExtractor = require('./utils/contentExtractor');
 const RAGService = require('./services/ragService');
 
 // Import models
@@ -38,34 +37,23 @@ for (const key of ['id', 'topicId']) {
   });
 }
 
-/* =======================================================
-   1. MIDDLEWARE CHECK TOKEN
-======================================================= */
-/* =======================================================
-   2. MULTER UPLOAD
-======================================================= */
-const storage = multer.memoryStorage();
-const upload = multer({ 
-  storage, 
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    const allowedTypes = [
-      'application/pdf',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      'image/jpeg',
-      'image/png',
-      'image/jpg',
-      'text/plain'
-    ];
-    
-    if (allowedTypes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Định dạng file không được hỗ trợ'));
-    }
+function generationFailure(res, error) {
+  if (error instanceof GenerationError || error instanceof SourceError) {
+    return res.status(error.statusCode).json({ message: error.message });
   }
-});
+  console.error('Generation request failed', error?.name);
+  return res.status(500).json({ message: 'Không thể xử lý yêu cầu. Vui lòng thử lại.' });
+}
+
+function nonempty(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function checkedCount(raw, fallback, max) {
+  if (raw === undefined) return fallback;
+  if (!['string', 'number'].includes(typeof raw) || !/^[1-9]\d*$/.test(String(raw))) return null;
+  return Number(raw) <= max ? Number(raw) : null;
+}
 
 /* =======================================================
    3. AUTH ROUTES
@@ -135,223 +123,58 @@ router.post('/auth/login', async (req, res) => {
    4. CONTENT EXTRACTION ROUTES
 ======================================================= */
 
-// Extract content từ nhiều định dạng (PDF, DOCX, URL, YouTube, Image)
-router.post('/extract-content', verifyToken, upload.single('file'), async (req, res) => {
+router.post('/extract-content', verifyToken, acceptSource, async (req, res) => {
   try {
-    const { url, text, type } = req.body;
-    
-    let extractedContent;
-    
-    // Case 1: File upload (PDF, DOCX, PPTX, Image)
-    if (req.file) {
-      const fileType = type || 'auto';
-      console.log(`[Content Extraction] Processing file: ${req.file.originalname}, type: ${fileType}`);
-      
-      extractedContent = await ContentExtractor.extractContent(req.file.buffer, fileType);
-    }
-    // Case 2: URL (Web scraping hoặc YouTube)
-    else if (url) {
-      console.log(`[Content Extraction] Processing URL: ${url}`);
-      
-      const urlType = url.includes('youtube.com') || url.includes('youtu.be') 
-        ? 'youtube' 
-        : 'url';
-      
-      extractedContent = await ContentExtractor.extractContent(url, urlType);
-    }
-    // Case 3: Plain text
-    else if (text) {
-      console.log(`[Content Extraction] Processing plain text (${text.length} chars)`);
-      extractedContent = await ContentExtractor.extractFromText(text);
-    }
-    else {
-      return res.status(400).json({ 
-        message: 'Vui lòng cung cấp file, URL, hoặc text' 
-      });
-    }
-    
-    // Validate extracted content
-    const validation = ContentExtractor.validateContent(extractedContent);
-    if (!validation.valid) {
-      return res.status(400).json({ 
-        message: validation.error 
-      });
-    }
-    
-    res.json({
-      success: true,
-      content: extractedContent.text,
-      metadata: extractedContent.metadata
-    });
-    
+    const result = await extract(req.lesson);
+    res.json({ success: true, content: result.text, metadata: result.metadata });
   } catch (error) {
-    console.error('[Content Extraction] Error:', error);
-    res.status(500).json({ 
-      message: 'Lỗi khi trích xuất nội dung: ' + error.message 
-    });
+    generationFailure(res, error);
   }
 });
 
-/* =======================================================
-   5. QUIZ / DECK ROUTES
-======================================================= */
-
-// UPLOAD MULTI-FORMAT → QUIZ (Hỗ trợ PDF, DOCX, URL, YouTube)
-router.post('/upload', verifyToken, upload.single('file'), async (req, res) => {
+router.post('/upload', verifyToken, acceptSource, async (req, res) => {
   try {
-    const { title, courseCode, questionCount, url, text, useRAG, storeDocument, preview } = req.body;
-    const numQuestions = parseInt(questionCount) || 10;
-
-    if (!title)
-      return res.status(400).json({ message: 'Thiếu title.' });
-
-    let extractedText;
-    let fileMetadata = {};
-    
-    // Extract content từ nhiều nguồn
-    if (req.file) {
-      // File upload (PDF, DOCX, etc.)
-      console.log(`[Quiz Upload] Processing file: ${req.file.originalname}`);
-      const result = await ContentExtractor.extractContent(req.file.buffer, 'auto');
-      extractedText = result.text;
-      fileMetadata = {
-        fileName: req.file.originalname,
-        fileType: req.file.originalname.split('.').pop().toLowerCase(),
-        size: req.file.size
-      };
-    } 
-    else if (url) {
-      // URL hoặc YouTube
-      console.log(`[Quiz Upload] Processing URL: ${url}`);
-      const urlType = url.includes('youtube.com') || url.includes('youtu.be') 
-        ? 'youtube' 
-        : 'url';
-      const result = await ContentExtractor.extractContent(url, urlType);
-      extractedText = result.text;
-      fileMetadata = {
-        fileName: title,
-        fileType: urlType,
-        sourceUrl: url
-      };
-    }
-    else if (text) {
-      // Plain text
-      extractedText = text;
-      fileMetadata = {
-        fileName: title,
-        fileType: 'txt'
-      };
-    }
-    else {
-      return res.status(400).json({ message: 'Vui lòng cung cấp file, URL, hoặc text.' });
+    const { title, courseCode, questionCount, useRAG, storeDocument, preview } = req.body;
+    const count = checkedCount(questionCount, 10, 20);
+    if (!count) return res.status(400).json({ message: 'Số câu hỏi AI phải từ 1 đến 20.' });
+    if (!nonempty(title) || (courseCode != null && typeof courseCode !== 'string')) {
+      return res.status(400).json({ message: 'Tiêu đề hoặc mã học phần không hợp lệ.' });
     }
 
-    if (!extractedText || extractedText.trim().length < 50)
-      return res.status(400).json({ message: 'Nội dung quá ngắn (tối thiểu 50 ký tự).' });
-
-    console.log(`[Quiz Upload] Extracted ${extractedText.length} characters, generating ${numQuestions} questions...`);
-
-    // RAG: Lưu document vào database nếu được yêu cầu
-    let storedDocument = null;
-    if (storeDocument === 'true' || storeDocument === true) {
-      try {
-        storedDocument = await RAGService.storeDocument(
-          req.userId, 
-          title, 
-          extractedText, 
-          {
-            ...fileMetadata,
-            tags: [courseCode].filter(Boolean)
-          }
-        );
-        console.log(`[RAG] ✅ Đã lưu document: ${storedDocument._id}`);
-      } catch (error) {
-        console.error('[RAG] ❌ Lỗi lưu document:', error.message);
-        // Không fail toàn bộ request nếu lưu document lỗi
-      }
-    }
-
-    // Generate quiz với RAG nếu được bật
-    const ai = await generateQuizFromText(extractedText, numQuestions, {
-      template: 'universityExam',
-      difficulty: 3,
-      userId: req.userId,
+    const { text, metadata } = await extract(req.lesson);
+    const ai = await generateQuizFromText(text, count, {
+      template: 'universityExam', difficulty: 3, userId: req.userId,
       useRAG: useRAG === 'true' || useRAG === true,
-      customInstructions: `Tạo quiz cho môn học: ${courseCode || 'Tổng hợp'}`
+      customInstructions: 'Tạo quiz cho môn học ' + (courseCode || 'Tổng hợp')
     });
-    
-    if (!ai.summary || !ai.questions)
-      throw new Error('AI trả về dữ liệu không hợp lệ');
-
-    // Chuẩn hóa và làm sạch câu hỏi & đáp án
-    const normalizedQuestions = (ai.questions || []).map((q) => {
-      const opts = Array.isArray(q.options)
-        ? q.options.map((opt) => String(opt || '').trim()).filter((opt) => opt.length > 0)
-        : [];
-      let ans = String(q.answer || '').trim();
-
-      // Nếu answer là A, B, C, D hoặc ký tự chỉ mục
-      if (!opts.includes(ans)) {
-        const letterIndex = ans.length === 1 ? ans.toUpperCase().charCodeAt(0) - 65 : -1;
-        if (letterIndex >= 0 && letterIndex < opts.length) {
-          ans = opts[letterIndex];
-        } else if (opts.length > 0) {
-          ans = opts[0];
-        }
-      }
-
-      return {
-        question: String(q.question || '').trim(),
-        options: opts,
-        answer: ans
-      };
-    });
+    let questions;
+    try {
+      questions = cleanQuestions(ai.questions);
+    } catch {
+      throw new GenerationError();
+    }
 
     const isPreview = preview === 'true' || preview === true || req.query.preview === 'true';
-
-    // Nếu là chế độ preview: trả về dữ liệu câu hỏi để người dùng kiểm tra trước khi lưu
-    if (isPreview) {
-      return res.json({
-        title,
-        courseCode: courseCode || 'GENERAL',
-        summary: ai.summary || [],
-        questions: normalizedQuestions,
-        ragMetadata: ai.ragMetadata || null,
-        storedDocument: storedDocument ? {
-          id: storedDocument._id,
-          title: storedDocument.title,
-          chunks: storedDocument.metadata?.totalChunks
-        } : null,
-        preview: true
-      });
+    const data = { title: title.trim(), courseCode: courseCode || 'GENERAL', summary: ai.summary, questions };
+    const response = isPreview ? { ...data, preview: true } :
+      (await Deck.create({ ...data, userId: req.userId })).toObject();
+    response.ragMetadata = ai.ragMetadata || null;
+    response.storedDocument = null;
+    if (metadata.source === 'title-description') response.sourceNote = metadata.note;
+    // Save only a validated generation. A failed optional index must not erase a usable quiz.
+    if ((storeDocument === 'true' || storeDocument === true) && !res.destroyed) {
+      try {
+        const doc = await RAGService.storeDocument(req.userId, data.title, text, {
+          fileName: data.title, ...req.lesson.metadata, tags: [courseCode].filter(Boolean)
+        });
+        response.storedDocument = { id: doc._id, title: doc.title, chunks: doc.metadata?.totalChunks };
+      } catch {
+        response.storageWarning = 'Đã tạo câu hỏi nhưng chưa lưu được tài liệu vào thư viện.';
+      }
     }
-
-    const deck = new Deck({
-      title,
-      courseCode,
-      summary: ai.summary,
-      questions: normalizedQuestions,
-      userId: req.userId
-    });
-
-    const saved = await deck.save();
-    
-    // Thêm RAG metadata vào response
-    const response = {
-      ...saved.toObject(),
-      ragMetadata: ai.ragMetadata || null,
-      storedDocument: storedDocument ? {
-        id: storedDocument._id,
-        title: storedDocument.title,
-        chunks: storedDocument.metadata.totalChunks
-      } : null
-    };
-    
-    res.status(201).json(response);
-
+    res.status(isPreview ? 200 : 201).json(response);
   } catch (error) {
-    console.error('[Quiz Upload] Error:', error);
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
+    generationFailure(res, error);
   }
 });
 
@@ -558,7 +381,7 @@ router.post('/topics/generate', verifyToken, async (req, res) => {
   try {
     const { title } = req.body;
 
-    if (!title)
+    if (!nonempty(title))
       return res.status(400).json({ message: 'Thiếu title' });
 
     const ai = await generateWordsFromTopic(title);
@@ -574,7 +397,7 @@ router.post('/topics/generate', verifyToken, async (req, res) => {
     res.status(201).json(saved);
 
   } catch (error) {
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
+    generationFailure(res, error);
   }
 });
 
@@ -582,15 +405,13 @@ router.post('/topics/generate', verifyToken, async (req, res) => {
 router.post('/topics/generate-single', verifyToken, async (req, res) => {
   try {
     const { title } = req.body;
-    if (!title || title.trim().length === 0) {
+    if (!nonempty(title)) {
       return res.status(400).json({ message: 'Thiếu "title" của chủ đề.' });
     }
 
-    console.log(`Đang gọi AI (Single Word) tạo từ cho chủ đề: ${title}`);
     const aiWord = await generateSingleWordFromTopic(title);
 
     if (!aiWord || !aiWord.word || !aiWord.definition || !aiWord.example) {
-      console.error("Lỗi: AI không trả về từ hợp lệ:", aiWord);
       throw new Error("AI không trả về dữ liệu từ vựng hợp lệ.");
     }
 
@@ -598,8 +419,7 @@ router.post('/topics/generate-single', verifyToken, async (req, res) => {
     res.status(200).json(aiWord); 
 
   } catch (error) {
-    console.error("Lỗi trong /topics/generate-single:", error.message);
-    res.status(500).json({ message: 'Lỗi từ server: ' + error.message });
+    generationFailure(res, error);
   }
 });
 
@@ -609,7 +429,7 @@ router.post('/topics/:topicId/words', verifyToken, async (req, res) => {
         const { topicId } = req.params;
         const { word, definition, example } = req.body;
 
-        if (!word || !definition) {
+        if (!nonempty(word) || !nonempty(definition) || (example != null && typeof example !== 'string')) {
             return res.status(400).json({ message: 'Từ và Định nghĩa là bắt buộc.' });
         }
 
@@ -650,62 +470,25 @@ router.post('/topics/:topicId/words', verifyToken, async (req, res) => {
 ======================================================= */
 
 // AI generate flashcards (Hỗ trợ multi-format)
-router.post('/flashcards/generate', verifyToken, upload.single('file'), async (req, res) => {
-  console.log('Đã nhận request /api/flashcards/generate...');
+router.post('/flashcards/generate', verifyToken, acceptSource, async (req, res) => {
   try {
-    const { title, courseCode, text, count, url } = req.body;
-    if (!title) return res.status(400).json({ message: 'Thiếu title' });
-
-    let sourceText = '';
-    
-    // Extract từ nhiều nguồn
-    if (text && String(text).trim().length > 0) {
-      sourceText = String(text);
-    } 
-    else if (req.file) {
-      console.log(`[Flashcard Generate] Processing file: ${req.file.originalname}`);
-      const result = await ContentExtractor.extractContent(req.file.buffer, 'auto');
-      sourceText = result.text;
+    const { title, courseCode } = req.body;
+    const count = checkedCount(req.body.count, 20, 50);
+    if (!count || count < 8) return res.status(400).json({ message: 'Số thẻ phải từ 8 đến 50.' });
+    if (!nonempty(title) || (courseCode != null && typeof courseCode !== 'string')) {
+      return res.status(400).json({ message: 'Tiêu đề hoặc mã học phần không hợp lệ.' });
     }
-    else if (url) {
-      console.log(`[Flashcard Generate] Processing URL: ${url}`);
-      const urlType = url.includes('youtube.com') || url.includes('youtu.be') 
-        ? 'youtube' 
-        : 'url';
-      const result = await ContentExtractor.extractContent(url, urlType);
-      sourceText = result.text;
-    }
-    else {
-      return res.status(400).json({ message: 'Thiếu text, file, hoặc URL' });
-    }
-
-    if (sourceText.trim().length < 50) {
-      return res.status(400).json({ message: 'Nội dung quá ngắn (>= 50 ký tự)' });
-    }
-
-    console.log(`[Flashcard Generate] Extracted ${sourceText.length} chars, generating ${count || 'default'} flashcards...`);
-    const ai = await generateFlashcardsFromText(sourceText, { count });
-
-    // Đảm bảo AI trả về đúng key 'flashcards'
-    if (!ai || !Array.isArray(ai.flashcards)) {
-        console.error("Lỗi: geminiService.generateFlashcardsFromText không trả về { flashcards: [...] }");
-        throw new Error("AI không trả về dữ liệu flashcards hợp lệ.");
-    }
-
-    const setDoc = await FlashcardSet.create({
-      title,
-      courseCode: courseCode || '',
-      flashcards: ai.flashcards,
-      userId: req.userId 
+    const { text } = await extract(req.lesson);
+    const { flashcards } = await generateFlashcardsFromText(text, { count });
+    const set = await FlashcardSet.create({
+      title: title.trim(), courseCode: courseCode || '', flashcards, userId: req.userId
     });
-
-    console.log(' Tạo flashcard set thành công! ID:', setDoc._id);
-    return res.status(201).json(setDoc);
-  } catch (e) {
-    console.error('Lỗi /api/flashcards/generate:', e);
-    return res.status(500).json({ message: 'Lỗi nội bộ: ' + e.message });
+    res.status(201).json(set);
+  } catch (error) {
+    generationFailure(res, error);
   }
 });
+
 // Tạo flashcard set thủ công
 router.post('/flashcards', verifyToken, async (req, res) => {
   console.log('Đã nhận request POST /api/flashcards...');
@@ -839,43 +622,14 @@ const analyzeLecture = createLectureAnalysis({
   findPrevious: (userId, digest) => Lecture.findOne({
     userId, 'metadata.analysisFingerprint': digest
   }).sort({ createdAt: -1 }).select('title sections').lean(),
-  extract: (input, format) => ContentExtractor.extractContent(input, format),
+  extract: (input, format) => extract({ input, format }),
   generate: (text) => generateLectureFromFile(text),
 });
-const lectureFormats = {
-  'application/pdf': 'pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-  'text/plain': 'text'
-};
-
 // Upload tài liệu → sinh bài giảng (Hỗ trợ multi-format) + Lưu lịch sử
-router.post('/mentor/upload', verifyToken, upload.single('file'), async (req, res) => {
+router.post('/mentor/upload', verifyToken, acceptSource, async (req, res) => {
   const started = Date.now();
   try {
-    const { url, text } = req.body;
-    let input, format, sourceInfo, digestInput, reuse = true;
-    if (req.file) {
-      format = lectureFormats[req.file.mimetype] || 'auto';
-      digestInput = req.file.buffer;
-      input = format === 'text' ? req.file.buffer.toString('utf8') : req.file.buffer;
-      sourceInfo = {
-        name: req.file.originalname, fileType: req.file.mimetype, size: req.file.size
-      };
-    } else if (url) {
-      format = url.includes('youtube.com') || url.includes('youtu.be') ? 'youtube' : 'url';
-      input = url;
-      // Remote URL can change, so never reuse a lecture based on its URL alone.
-      reuse = false;
-      sourceInfo = { name: url, fileType: format, size: 0 };
-    } else if (typeof text === 'string' && text) {
-      input = text;
-      format = 'text';
-      sourceInfo = { name: 'Text input', fileType: 'text/plain', size: text.length };
-    } else {
-      return res.status(400).json({ message: 'Vui lòng cung cấp file, URL, hoặc text.' });
-    }
-
+    const { input, format, sourceInfo, digestInput, reuse = true } = req.lesson;
     const { ai, digest, cacheHit, timing, extractedLength } = await analyzeLecture({
       userId: req.userId, input, format, reuse, digestInput
     });
@@ -899,9 +653,7 @@ router.post('/mentor/upload', verifyToken, upload.single('file'), async (req, re
     });
     res.status(201).json({ ...ai, _id: lecture._id, createdAt: lecture.createdAt });
   } catch (error) {
-    if (error.statusCode === 400) return res.status(400).json({ message: error.message });
-    console.error('[Lecture Upload] Error:', error.message);
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
+    generationFailure(res, error);
   }
 });
 
@@ -978,14 +730,14 @@ router.post('/mentor/chat', verifyToken, async (req, res) => {
   try {
     const { question, lectureContext } = req.body;
 
-    if (!question)
-      return res.status(400).json({ message: 'Thiếu câu hỏi' });
-
-    const answer = await generateMentorResponse(question, lectureContext || '');
+    if (!nonempty(question) || question.length > 4000 ||
+        (lectureContext != null && typeof lectureContext !== 'string')) {
+      return res.status(400).json({ message: 'Câu hỏi hoặc ngữ cảnh không hợp lệ.' });
+    }
+    const { answer } = await generateMentorResponse(question.trim(), lectureContext || '');
     res.json({ response: answer });
-
   } catch (error) {
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
+    generationFailure(res, error);
   }
 });
 
@@ -1692,16 +1444,20 @@ router.post('/mentor/chat-rag',
     }
     
     // Generate response với RAG
-    const response = await generateMentorResponse(validatedQuestion, lectureContext, {
-      userId: req.validatedUserId,
-      useRAG: Boolean(useRAG),
-      customInstructions: 'Trả lời như một giảng viên thân thiện, dễ hiểu.'
-    });
-    
+    let response;
+    try {
+      response = await generateMentorResponse(validatedQuestion, lectureContext, {
+        userId: req.validatedUserId, useRAG: useRAG === true,
+        customInstructions: 'Trả lời như một giảng viên thân thiện, dễ hiểu.'
+      });
+    } catch (error) {
+      return generationFailure(res, error);
+    }
+
     // Log mentor interaction
     searchLogger.info('Mentor chat interaction', {
       userId: req.validatedUserId,
-      question: validatedQuestion.substring(0, 100),
+      questionLength: validatedQuestion.length,
       lectureId,
       useRAG: Boolean(useRAG)
     });

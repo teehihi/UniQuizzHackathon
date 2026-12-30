@@ -21,7 +21,36 @@ console.log(`[AI] Provider: ${aiConfig.provider}; model: ${PREFERRED_MODEL}; com
 // Context Manager instance
 const contextManager = new ContextManager(4000);
 
-// --- Helpers ---
+// Only these controlled messages cross the API boundary, never provider responses.
+class GenerationError extends Error {
+    constructor(error) {
+        const code = error?.status;
+        const timeout = code === 408 || code === 504;
+        const busy = [0, 401, 403, 404, 429, 500, 503].includes(code);
+        super(timeout ? 'AI đã hết thời gian chờ. Hãy thử lại với nội dung ngắn hơn.' :
+            busy ? 'Dịch vụ AI đang bận hoặc chưa sẵn sàng. Vui lòng thử lại sau.' :
+              'AI trả về nội dung chưa hợp lệ. Hãy thử lại hoặc chọn nguồn khác.');
+        this.statusCode = timeout ? 504 : busy ? 503 : 502;
+    }
+}
+
+function nonempty(value) {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+async function related(userId, query, limits) {
+    let timer;
+    try {
+        return await Promise.race([
+            RAGService.getRelevantContext(userId, query, { ...limits, includePublic: true }),
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('RAG timeout')), 3500);
+            })
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 const jsonGenerationConfig = { responseMimeType: "application/json" };
 
@@ -88,6 +117,7 @@ async function listAvailableModels() {
  * @param {object} options - Tùy chọn: template, difficulty, customInstructions, userId, useRAG
  */
 async function generateQuizFromText(text, numQuestions = 10, options = {}) {
+    const deadline = Date.now() + 100000;
     numQuestions = Math.max(1, Math.min(20, parseInt(numQuestions, 10) || 10));
 
     console.log(`[Quiz Generation] Tạo ${numQuestions} câu hỏi với ${options.useRAG ? 'RAG +' : ''} Prompt Engineering...`);
@@ -103,19 +133,8 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
             // Tạo search query từ text input
             const searchQuery = text.substring(0, 200); // Lấy 200 ký tự đầu làm query
             
-            // Đặt timeout 3.5s tối đa cho RAG để tránh nghẽn CPU và treo server
-            const timeoutPromise = new Promise((_, reject) => 
-                setTimeout(() => reject(new Error('RAG search timeout (3500ms exceeded)')), 3500)
-            );
-            
-            const ragPromise = RAGService.getRelevantContext(options.userId, searchQuery, {
-                maxChunks: 3,
-                maxContextLength: 2000,
-                includePublic: true
-            });
+            const ragResult = await related(options.userId, searchQuery, { maxChunks: 3, maxContextLength: 2000 });
 
-            const ragResult = await Promise.race([ragPromise, timeoutPromise]);
-            
             if (ragResult.context) {
                 enhancedText = `NGỮ CẢNH LIÊN QUAN:\n${ragResult.context}\n\nNỘI DUNG CHÍNH:\n${text}`;
                 ragSources = ragResult.sources;
@@ -150,20 +169,21 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
         const generation = await aiProvider.generate('quiz', {
             contents: [{ role: "user", parts: [{ text: optimizedPrompt }] }],
             generationConfig: jsonGenerationConfig
-        });
+        }, { deadline });
         modelName = generation.model;
         console.log(`[Quiz Generation] Sử dụng model: ${modelName}`);
 
         const jsonData = await extractJsonFromResponse(generation.response);
 
-        if (!jsonData || !Array.isArray(jsonData.summary) || !Array.isArray(jsonData.questions)) {
+        if (!jsonData || !Array.isArray(jsonData.summary) || !jsonData.summary.every(nonempty) ||
+            !Array.isArray(jsonData.questions) || !jsonData.questions.length || jsonData.questions.length > numQuestions) {
             throw new Error('Định dạng AI trả về không hợp lệ');
         }
 
         // Repair source-dependent question wording in one bounded generation,
         // keeping the original answer/options untouched; fail rather than guessing.
         await ensureStandaloneQuiz(jsonData, enhancedText, async repairPrompt => {
-            const repaired = await aiProvider.generate('quiz', repairPrompt);
+            const repaired = await aiProvider.generate('quiz', repairPrompt, { deadline });
             return extractJsonFromResponse(repaired.response);
         });
 
@@ -182,7 +202,7 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
                 const { fixed, changes, wasFixed } = QuestionValidator.autoFix(q);
                 if (wasFixed) {
                     fixedCount++;
-                    console.log(`[Auto-Fix] Question ${index + 1}:`, changes);
+                    console.log('[Auto-Fix] Updated question', index + 1, changes.length);
                 }
                 return fixed;
             });
@@ -207,14 +227,7 @@ async function generateQuizFromText(text, numQuestions = 10, options = {}) {
 
         return jsonData;
     } catch (error) {
-        const errMsg = error?.message || String(error);
-        console.error(`[Quiz Generation] ❌ Lỗi (model: ${modelName}):`, errMsg);
-
-        if (/not found|404|invalid api key/i.test(errMsg)) {
-            throw new Error(`Model "${modelName}" không khả dụng.`);
-        }
-
-        throw new Error('Không thể tạo quiz từ AI: ' + errMsg);
+      throw new GenerationError(error);
     }
 }
 
@@ -242,20 +255,14 @@ YÊU CẦU:
       if (!match) throw new Error('AI (Vocab) trả về định dạng không parse được JSON');
       jsonData = JSON.parse(match[0]);
     }
-    if (!Array.isArray(jsonData.words)) {
+    if (!Array.isArray(jsonData.words) || !jsonData.words.length ||
+        !jsonData.words.every(item => nonempty(item?.word) && nonempty(item.definition) && nonempty(item.example))) {
       throw new Error('Định dạng AI (Vocab) trả về không hợp lệ');
     }
     return jsonData;
 
   } catch (error) {
-    // ... (Copy-paste code xử lý lỗi y hệt hàm trên) ...
-    const errMsg = error?.message || String(error);
-    console.error('Lỗi khi gọi AI (Vocab):', errMsg);
-    if (/not found|404|invalid/i.test(errMsg)) {
-      console.error('CÓ LỖI MODEL:', `Model "${modelName}" không khả dụng.`);
-      throw new Error(`Model "${modelName}" không khả dụng.`);
-    }
-    throw new Error('Không thể tạo bộ từ vựng từ AI: ' + errMsg);
+    throw new GenerationError(error);
   }
 }
 
@@ -299,23 +306,14 @@ YÊU CẦU:
     }
 
     // Kiểm tra đúng cấu trúc (1 từ)
-    if (!jsonData.word || !jsonData.definition || !jsonData.example) {
+    if (!nonempty(jsonData.word) || !nonempty(jsonData.definition) || !nonempty(jsonData.example)) {
       throw new Error("AI trả về sai cấu trúc cho SINGLE WORD");
     }
 
     return jsonData; // chỉ 1 từ duy nhất
 
   } catch (error) {
-    const errMsg = error?.message || String(error);
-    console.error("Lỗi gọi AI (Single Word):", errMsg);
-
-    if (/404|not found|invalid/i.test(errMsg)) {
-      console.error("MODEL KHÔNG HỢP LỆ:", modelName);
-      console.error(models.slice(0, 30).map(m => m.name).join("\n"));
-      throw new Error(`Model "${modelName}" không khả dụng.`);
-    }
-
-    throw new Error("Không thể tạo từ vựng từ AI: " + errMsg);
+    throw new GenerationError(error);
   }
 }
 /**
@@ -361,17 +359,13 @@ ${text}
 
         const jsonData = await extractJsonFromResponse(generation.response);
 
-        if (!jsonData.title || !Array.isArray(jsonData.sections)) {
+        if (!nonempty(jsonData.title) || !Array.isArray(jsonData.sections) || !jsonData.sections.length ||
+            !jsonData.sections.every(item => nonempty(item?.title) && nonempty(item.content))) {
             throw new Error('Định dạng AI (Lecture) trả về không hợp lệ');
         }
         return jsonData;
     } catch (error) {
-        const errMsg = error?.message || String(error);
-        console.error('Lỗi khi gọi AI (Lecture):', errMsg);
-        if (/not found|404|invalid api key/i.test(errMsg)) {
-            throw new Error(`Model "${modelName}" không khả dụng.`);
-        }
-        throw new Error('Không thể tạo bài giảng từ AI: ' + errMsg);
+      throw new GenerationError(error);
     }
 }
 
@@ -392,12 +386,8 @@ async function generateMentorResponse(question, lectureContext = '', options = {
         try {
             console.log('[RAG] 🔍 Tìm kiếm tài liệu liên quan cho câu hỏi...');
             
-            const ragResult = await RAGService.getRelevantContext(options.userId, question, {
-                maxChunks: 4,
-                maxContextLength: 2500,
-                includePublic: true
-            });
-            
+            const ragResult = await related(options.userId, question, { maxChunks: 4, maxContextLength: 2500 });
+
             if (ragResult.context) {
                 enhancedContext = lectureContext 
                     ? `${lectureContext}\n\nTÀI LIỆU THAM KHẢO:\n${ragResult.context}`
@@ -450,12 +440,7 @@ async function generateMentorResponse(question, lectureContext = '', options = {
         
         return response;
     } catch (error) {
-        const errMsg = error?.message || String(error);
-        console.error('[Mentor Chat] ❌ Lỗi:', errMsg);
-        if (/not found|404|invalid api key/i.test(errMsg)) {
-            throw new Error(`Model "${modelName}" không khả dụng.`);
-        }
-        throw new Error('Không thể tạo phản hồi từ mentor: ' + errMsg);
+      throw new GenerationError(error);
     }
 }
 
@@ -486,23 +471,18 @@ async function generateFlashcardsFromText(text, options = {}) {
     const response = await result.response;
     const data = await extractJsonFromResponse(response);
 
-    if (!data || !Array.isArray(data.flashcards)) {
+    if (!data || !Array.isArray(data.flashcards) || !data.flashcards.length ||
+        !data.flashcards.every(fc => nonempty(fc?.front) && nonempty(fc.back))) {
       throw new Error('Định dạng AI trả về không hợp lệ (thiếu flashcards)');
     }
 
     const flashcards = data.flashcards
-      .filter(fc => fc && fc.front && fc.back)
       .map(fc => ({
         front: String(fc.front).trim(),
         back: String(fc.back).trim(),
         hint: fc.hint ? String(fc.hint).trim() : undefined,
         tags: Array.isArray(fc.tags) ? fc.tags.map(String) : undefined
       }));
-
-    if (flashcards.length === 0) {
-      console.warn("[Flashcard Generation] ⚠️ Không có flashcard nào được tạo");
-      return { flashcards: [] };
-    }
 
     // 3. Validate flashcards
     const validation = FlashcardValidator.validateSet(flashcards);
@@ -516,13 +496,13 @@ async function generateFlashcardsFromText(text, options = {}) {
     }
 
     return { flashcards };
-  } catch (err) {
-    console.error('[Flashcard Generation] ❌ Lỗi:', err.message);
-    throw new Error('Không thể tạo flashcards từ AI: ' + err.message);
+  } catch (error) {
+    throw new GenerationError(error);
   }
 }
 // --- Exports ---
 module.exports = {
+    GenerationError,
     generateQuizFromText,
     generateWordsFromTopic,
     generateSingleWordFromTopic,

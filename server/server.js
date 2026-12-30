@@ -48,7 +48,12 @@ socketHandler(io);
 app.set('io', io);
 
 // Middleware
-app.use(express.json());
+app.use(express.json({ limit: '512kb' }));
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ message: 'Dữ liệu quá lớn.' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ message: 'Dữ liệu JSON không hợp lệ.' });
+  next(err);
+});
 
 // 2. Kết nối MongoDB với chuẩn majority & journal
 const MONGO_URI = process.env.MONGO_URI;

@@ -16,3 +16,5 @@ net.Socket.prototype.connect = function (...args) {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw new Error('Offline test only');
   return connect.apply(this, args);
 };
+
+require('./sources.cjs').offlineProviders();
