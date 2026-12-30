@@ -3,25 +3,10 @@ const express = require('express');
 const router = express.Router();
 const Room = require('../models/Room');
 const { ARCHIVE_MS, participants } = require('../services/roomState');
-const jwt = require('jsonwebtoken');
+const verifyToken = require('../middleware/auth');
 const { restoreRoomIfMissing, restoreMyRoomsIfMissing, deleteRoomPermanently } = require('../services/roomPersistenceService');
 
 // Middleware xác thực
-const verifyToken = (req, res, next) => {
-  const token = req.headers.authorization?.split(' ')[1] || req.headers.authorization;
-  if (!token) {
-    return res.status(401).json({ message: 'Không có token, vui lòng đăng nhập' });
-  }
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.userId = decoded.userId;
-    req.userEmail = decoded.email;
-    next();
-  } catch (error) {
-    return res.status(401).json({ message: 'Token không hợp lệ' });
-  }
-};
-
 // GET room info (public - không cần auth, tự động hồi sinh nếu bị mất)
 router.get('/:roomCode', async (req, res) => {
   try {

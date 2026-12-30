@@ -1,41 +1,28 @@
-// utils/auth.js
-// Helper functions để làm việc với authentication
+// Check local expiry for UX only. Only the server authenticates a session.
+export function isTokenCurrent(token, now = Date.now()) {
+  if (typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts.some(part => !part)) return false;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '=')));
+    return Number.isFinite(payload?.exp) && payload.exp * 1000 > now;
+  } catch {
+    return false;
+  }
+}
 
-export const getAuthToken = () => {
-  return localStorage.getItem("token");
-};
+export function getAuthToken() {
+  const token = localStorage.getItem('token');
+  if (!token || isTokenCurrent(token)) return token;
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+  return null;
+}
 
 export const getAuthHeaders = () => {
   const token = getAuthToken();
-  return {
-    "Authorization": token ? `Bearer ${token}` : "",
-  };
+  return token ? { Authorization: 'Bearer ' + token } : {};
 };
 
-export const isAuthenticated = () => {
-  const token = getAuthToken();
-  if (!token) return false;
-  
-  try {
-    // Basic JWT validation - check if token has proper structure
-    const parts = token.split('.');
-    if (parts.length !== 3) return false;
-    
-    // Decode payload to check expiration
-    const payload = JSON.parse(atob(parts[1]));
-    const now = Date.now() / 1000;
-    
-    // Check if token is expired
-    if (payload.exp && payload.exp < now) {
-      localStorage.removeItem('token');
-      return false;
-    }
-    
-    return true;
-  } catch (error) {
-    // Invalid token format
-    localStorage.removeItem('token');
-    return false;
-  }
-};
-
+export const isAuthenticated = () => !!getAuthToken();

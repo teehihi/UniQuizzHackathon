@@ -35,9 +35,13 @@ export default function Dashboard() {
   const [user, setUser] = useState(null);
 
   useEffect(() => {
-    const userData = localStorage.getItem("user");
-    if (userData) { try { setUser(JSON.parse(userData)); } catch { setUser(null); } }
+    const updateUser = () => {
+      try { setUser(JSON.parse(localStorage.getItem('user'))); } catch { setUser(null); }
+    };
+    updateUser();
+    window.addEventListener('userUpdate', updateUser);
     loadDashboardData();
+    return () => window.removeEventListener('userUpdate', updateUser);
   }, []);
 
   const loadDashboardData = async () => {

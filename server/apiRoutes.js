@@ -1,5 +1,5 @@
 const express = require('express');
-const jwt = require('jsonwebtoken');
+const verifyToken = require('./middleware/auth');
 const multer = require('multer');
 const mammoth = require('mammoth');
 const mongoose = require('mongoose');
@@ -32,21 +32,6 @@ const router = express.Router();
 /* =======================================================
    1. MIDDLEWARE CHECK TOKEN
 ======================================================= */
-const verifyToken = (req, res, next) => {
-  const token = req.headers.authorization?.split(' ')[1] || req.headers.authorization;
-  if (!token) {
-    return res.status(401).json({ message: 'Không có token, vui lòng đăng nhập' });
-  }
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.userId = decoded.userId;
-    req.userEmail = decoded.email;
-    next();
-  } catch (error) {
-    return res.status(401).json({ message: 'Token không hợp lệ' });
-  }
-};
-
 /* =======================================================
    2. MULTER UPLOAD
 ======================================================= */
@@ -80,26 +65,24 @@ const upload = multer({
 // REGISTER
 router.post('/auth/register', async (req, res) => {
   try {
-    const { email, password, fullName } = req.body;
-
-    if (!email || !password)
-      return res.status(400).json({ message: 'Email và mật khẩu là bắt buộc' });
-
+    const { email, password, fullName = '' } = req.body || {};
+    if (typeof email !== 'string' || email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+        typeof password !== 'string' || typeof fullName !== 'string' || fullName.trim().length > 150) {
+      return res.status(400).json({ message: 'Thông tin đăng ký không hợp lệ' });
+    }
+    if (!process.env.JWT_SECRET) return res.status(503).json({ message: 'Chưa thể đăng ký. Vui lòng thử lại.' });
+    if (Buffer.byteLength(password) > 72) return res.status(400).json({ message: 'Mật khẩu tối đa 72 byte UTF-8' });
     if (password.length < 6)
       return res.status(400).json({ message: 'Mật khẩu phải có ít nhất 6 ký tự' });
 
-    const exists = await User.findOne({ email });
+    const exists = await User.exists({ email: email.trim().toLowerCase() });
     if (exists)
       return res.status(400).json({ message: 'Email này đã được sử dụng' });
 
-    const user = new User({ email, password, fullName: fullName || '' });
+    const user = new User({ email: email.trim().toLowerCase(), password, fullName });
     await user.save();
 
-    const token = jwt.sign(
-      { userId: user._id, email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn: '60d' }
-    );
+    const token = verifyToken.issueToken(user);
 
     res.status(201).json({
       message: 'Đăng ký thành công',
@@ -107,37 +90,35 @@ router.post('/auth/register', async (req, res) => {
       user: { id: user._id, email: user.email, fullName: user.fullName }
     });
   } catch (error) {
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
+    if (error.code === 11000) return res.status(400).json({ message: 'Email này đã được sử dụng' });
+    if (error.name === 'ValidationError') return res.status(400).json({ message: 'Thông tin đăng ký không hợp lệ' });
+    res.status(500).json({ message: 'Chưa thể tạo tài khoản. Vui lòng thử lại.' });
   }
 });
 
 // LOGIN
 router.post('/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
-    if (!email || !password)
+    if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password)
       return res.status(400).json({ message: 'Email và mật khẩu là bắt buộc' });
 
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
     if (!user) return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
 
     const check = await user.comparePassword(password);
     if (!check) return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
 
-    const token = jwt.sign(
-      { userId: user._id, email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn: '60d' }
-    );
+    const token = verifyToken.issueToken(user);
 
     res.json({
       message: 'Đăng nhập thành công',
       token,
       user: { id: user._id, email: user.email, fullName: user.fullName }
     });
-  } catch (error) {
-    res.status(500).json({ message: 'Lỗi server: ' + error.message });
+  } catch {
+    res.status(500).json({ message: 'Chưa thể đăng nhập. Vui lòng thử lại.' });
   }
 });
 

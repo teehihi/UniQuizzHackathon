@@ -6,6 +6,7 @@ import {
   faChevronDown,
   faSearch
 } from '@fortawesome/free-solid-svg-icons';
+import { getAuthToken } from "../utils/auth";
 import ProfileModal from "./ProfileModal";
 import ThemeToggle from "./ThemeToggle";
 
@@ -29,12 +30,13 @@ export default function Header({ landing = false }) {
 
   useEffect(() => {
     const updateUser = () => {
-      const token = localStorage.getItem("token");
+      const token = getAuthToken();
       const userData = localStorage.getItem("user");
       if (token && userData) {
         try {
-          setUser(JSON.parse(userData));
-        } catch (e) {
+          const saved = JSON.parse(userData);
+          setUser(saved?.email || saved?.fullName ? saved : null);
+        } catch {
           setUser(null);
         }
       } else {

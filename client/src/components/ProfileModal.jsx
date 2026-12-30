@@ -25,6 +25,8 @@ export default function ProfileModal({ isOpen, onClose }) {
 
   useEffect(() => {
     if (isOpen) {
+      setAvatarFile(null);
+      setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
       loadProfile();
     }
   }, [isOpen]);
@@ -84,16 +86,15 @@ export default function ProfileModal({ isOpen, onClose }) {
         response.data.avatar = avatarResponse.data.avatar;
       }
 
-      // Update localStorage
-      const user = JSON.parse(localStorage.getItem('user'));
-      user.fullName = response.data.fullName || user.fullName;
-      user.bio = response.data.bio || user.bio;
-      user.phone = response.data.phone || user.phone;
-      // Chỉ update avatar nếu có avatar mới
-      if (response.data.avatar) {
-        user.avatar = response.data.avatar;
+      const user = JSON.parse(localStorage.getItem('user') || '{}');
+      const saved = response.data.user;
+      if (localStorage.getItem('token') === token) {
+        localStorage.setItem('user', JSON.stringify({
+          ...user, fullName: saved.fullName, bio: saved.bio, phone: saved.phone,
+          avatar: response.data.avatar ?? saved.avatar
+        }));
       }
-      localStorage.setItem('user', JSON.stringify(user));
+      setAvatarFile(null);
 
       // Trigger update event
       window.dispatchEvent(new Event('userUpdate'));
@@ -122,7 +123,7 @@ export default function ProfileModal({ isOpen, onClose }) {
     setSaving(true);
     try {
       const token = localStorage.getItem('token');
-      await axios.put(
+      const changed = await axios.put(
         `${API_URL}/api/profile/password`,
         {
           currentPassword: passwordData.currentPassword,
@@ -133,6 +134,10 @@ export default function ProfileModal({ isOpen, onClose }) {
         }
       );
 
+      if (changed.data.token && localStorage.getItem('token') === token) {
+        localStorage.setItem('token', changed.data.token);
+        window.dispatchEvent(new Event('userUpdate'));
+      }
       toast.success('Đổi mật khẩu thành công');
       setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
       setActiveTab('info');

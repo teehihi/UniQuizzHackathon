@@ -31,7 +31,9 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const current = getAuthToken();
+    const sent = error.config?.headers?.Authorization;
+    if (error.response?.status === 401 && (!current || sent === 'Bearer ' + current)) {
       console.log("Token hết hạn hoặc không hợp lệ. Đang đẩy về trang Login.");
       localStorage.removeItem('token'); 
       localStorage.removeItem('user');

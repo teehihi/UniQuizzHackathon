@@ -36,6 +36,7 @@ const UserSchema = new mongoose.Schema({
     type: String, // Base64 hoặc URL
     default: ''
   },
+  sessionVersion: { type: Number, default: 0 },
   isEmailVerified: {
     type: Boolean,
     default: false
@@ -47,7 +48,7 @@ const UserSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   }
-});
+}, { optimisticConcurrency: true });
 
 // Hash password trước khi lưu
 UserSchema.pre('save', async function(next) {

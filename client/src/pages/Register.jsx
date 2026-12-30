@@ -52,6 +52,7 @@ export default function Register() {
       // TODO: Enable OTP verification when email service is ready
       const res = await fetch(API_ENDPOINTS.REGISTER, {
         method: "POST",
+        signal: AbortSignal.timeout(60000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, fullName }),
       });
@@ -72,35 +73,6 @@ export default function Register() {
       setTimeout(() => {
         navigate("/");
       }, 1000);
-
-      /* 
-      // === CODE CŨ - GỬI OTP (DISABLED) ===
-      // Bước 1: Gửi OTP qua email
-      const otpRes = await fetch(`${API_ENDPOINTS.REGISTER.replace('/auth/register', '/email/send-otp')}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, fullName }),
-      });
-
-      const otpData = await otpRes.json();
-
-      if (!otpRes.ok) {
-        throw new Error(otpData.message || "Không thể gửi mã xác thực");
-      }
-
-      // Bước 2: Chuyển đến trang xác thực OTP
-      toast.success("Mã xác thực đã được gửi đến email của bạn!");
-      
-      setTimeout(() => {
-        navigate("/verify-email", { 
-          state: { 
-            email,
-            fullName,
-            password
-          } 
-        });
-      }, 1000);
-      */
     } catch (err) {
       setError(err.message || "Có lỗi xảy ra khi đăng ký");
       toast.error(err.message || "Đăng ký thất bại!");

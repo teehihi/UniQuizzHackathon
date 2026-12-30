@@ -70,6 +70,7 @@ export default function Login() {
     try {
       const res = await fetch(API_ENDPOINTS.LOGIN, {
         method: "POST",
+        signal: AbortSignal.timeout(60000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
@@ -97,7 +98,8 @@ export default function Login() {
       toast.success(`Chào mừng ${data.user.fullName || data.user.email}!`);
 
       // Chuyển về trang redirect hoặc trang chủ
-      const redirectUrl = searchParams.get('redirect') || location.state?.from || "/";
+      const target = searchParams.get('redirect') || location.state?.from;
+      const redirectUrl = typeof target === 'string' && /^\/(?![\/\\])/.test(target) ? target : '/';
       setTimeout(() => {
         navigate(redirectUrl, { replace: true });
       }, 800);

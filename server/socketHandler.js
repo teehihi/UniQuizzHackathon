@@ -1,6 +1,6 @@
 'use strict';
 
-const jwt = require('jsonwebtoken');
+const { readSession } = require('./middleware/auth');
 const Room = require('./models/Room');
 const Deck = require('./models/Deck');
 const { syncRoomToBackup, restoreRoomIfMissing } = require('./services/roomPersistenceService');
@@ -80,13 +80,13 @@ module.exports = io => {
     if (result.room && !result.skip) broadcast(result.room);
   }
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (token && token !== 'guest') {
       try {
-        socket.userId = jwt.verify(token, process.env.JWT_SECRET).userId;
+        socket.userId = (await readSession(token))?.userId;
       } catch {
-        // An expired login cannot grant host controls. Public play remains available.
+        return next(new Error('Chưa thể kiểm tra phiên đăng nhập'));
       }
     }
     next();
